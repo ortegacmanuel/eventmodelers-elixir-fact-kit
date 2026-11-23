@@ -17,7 +17,7 @@ loop built from it, and the screens written afterwards.
 
 | | |
 |---|---|
-| `.claude/skills/build-*` | four skills: state-change, state-view, automation, webhook |
+| `.claude/skills/build-*` | four skills for the domain — state-change, state-view, automation, webhook — and `build-screen` for the screen pass |
 | `.claude/skills/build-*/references/` | the deep material: finding tags, materialised projections |
 | `.build-kit/CLAUDE.md` | the blueprint — "how we build things here" |
 | `.build-kit/LEARNED.md` | the traps this kit has already paid for, read before every slice. `AGENTS.md` is not shipped: the CLI generates it from what the loop learns |
@@ -151,19 +151,39 @@ That's why the pure module is named for its role, not its layer: the call says
 what happens — `MyApp.Decide.execute(db, Decider, cmd)`,
 `MyApp.StateView.read(db, ReadModel, args)`.
 
+## Screens: a second pass
+
+`slice.json` carries a screen as metadata and prose — **not as a design**. The
+rendered HTML from the board never travels in the payload; the mockup stays on
+the screen node, and the screen pass reads it from there.
+
+**First pass** (a `Planned` slice): the agent builds the domain and writes a
+**screen brief** at `docs/screens/<slice>.md` — the contract for whoever builds
+the view: how it reads, what it sends back and the error atoms, where it lives,
+what follows the interaction, and **"What the domain does NOT give you"**. With
+handover off, that's where it stops (`Done`). With **handover on** it records
+the slice as `Waiting` instead.
+
+**Second pass** (a `Waiting` slice): the agent leaves the domain alone, builds
+the LiveView with the `build-screen` skill — brief, slice, mockup, and the
+project's visual language (its `learn-styleguide` skill if it has one,
+otherwise `core_components.ex` and the existing LiveViews) — has a fresh
+reviewer check it, commits `feat: <slice> · screen` and records `Done`. The
+browser check stays a human's QA.
+
+To use it, turn handover on and run two loops — at the same time (each gets
+its own agent; mind your plan's agent limit) or one after the other:
+
+```bash
+npx @eventmodelers/cli config --handover on        # or "handover": true in .eventmodelers/config.json
+npx @eventmodelers/cli run                          # Planned → domain + brief → Waiting
+npx @eventmodelers/cli run --status-trigger Waiting # Waiting → screen → Done
+```
+
+The kit doesn't use the CLI's `ui-contract` skill: it assumes an HTTP endpoint,
+and here the brief is the handover.
+
 ## What this kit does NOT do
-
-**Screens.** `slice.json` carries a screen as metadata and prose — **not as a
-design**. The rendered HTML from the board never travels in the payload.
-
-When a slice has `screens`, the agent builds the domain, writes a **screen
-brief** at `docs/screens/<slice>.md`, and stops.
-
-That brief is the `ui-prompt.md` the loop anticipates in step 12 and that no
-shipped stack fills in. Its most useful section is **"What the domain does NOT
-give you"** — it's what stops whoever builds the view from inventing fields or
-asking the domain for things it shouldn't own. There's a worked example in
-`docs/screens/`.
 
 **Example slices in your project.** Some kits ship a sample slice to imitate
 and delete. This one doesn't, on purpose: every slice's code here traces back to

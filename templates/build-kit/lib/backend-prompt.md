@@ -15,6 +15,12 @@ You work within **exactly ONE context at a time** — the one named in `.build-k
 
 ## Your Task
 
+**Which pass is this?** The task request says `build the Planned slice …` or
+`build the Waiting slice …`. A **Planned** slice is the first pass: build the
+domain (steps below). A **Waiting** slice is the second pass: its domain is
+already built and committed, and what it waits for is its screen — follow
+**The screen pass** further down instead of steps 7–13.
+
 0. Do not read the entire code base. Focus on the tasks in this description.
 1. Read `.build-kit/.slices/current_context.json` to find the active context name, then read `.build-kit/.slices/<contextName>/index.json`.
 2. Read `.build-kit/AGENTS.md` **if it exists** — the project's accumulated learnings, generated from what earlier builds recorded. If the slice's `slice.json` has a `lastAttempt`, an earlier attempt at it failed: read its `reason`, `lastReply`, `branch` and `changed`, and do not repeat what failed.
@@ -30,13 +36,38 @@ You work within **exactly ONE context at a time** — the one named in `.build-k
 10. The slice in the json is always true, the code follows what is defined in the json
 11. Slice is only 'Done' if business logic is implemented as defined in the JSON, APIs are implemented, all scenarios in JSON are implemented in code and it fulfills the slice.json. There must be no specification in json that has no equivalent in code.
 12. If the slice has `screens`, write the **screen brief** at `docs/screens/<slice>.md` using the template in `.build-kit/CLAUDE.md`.
-13. Only when `handover` is on (the task's `Handover: on` line), invoke the `ui-contract` skill for STATE_VIEW / STATE_CHANGE slices; with handover off skip this step (publishes the UI Contract section to the slice's feedback-lane markdown node)
+13. The brief is the handover: there is no `ui-contract` step in this kit (it assumes an HTTP endpoint; the screen pass reads the brief instead).
 14. Run quality checks — `mix precommit`, then `mix test test/my_app/slices/<slice>/` (the slice's own tests; do not run the whole suite each time).
 15. If checks pass, commit ALL changes with message: `feat: [Slice Name]` and merge back to main as FF merge (update first)
-16. Record the outcome with `npx @eventmodelers/cli slice-status Done` (or `<status>` when the task has a `Target status: <status>` line — record exactly that, it overrides everything below) — not by editing index.json, and do not call `update-slice-status`: the run loop pushes the status to the board when your turn ends. For STATE_VIEW/STATE_CHANGE slices when `handover` is enabled the status to record is `Waiting`, not `Done` — see the `ui-contract` skill, Step 4. A slice you could not finish needs no status: leave it as it is and the run loop discards the attempt. Do not make a separate commit for the status.
+16. Record the outcome with `npx @eventmodelers/cli slice-status Done` (or `<status>` when the task has a `Target status: <status>` line — record exactly that, it overrides everything below) — not by editing index.json, and do not call `update-slice-status`: the run loop pushes the status to the board when your turn ends. When `handover` is on (the task's `Handover: on` line) and the slice has `screens`, the status to record is `Waiting`, not `Done`: its screen is built in the second pass. With handover off, or without `screens`, record `Done`. A slice you could not finish needs no status: leave it as it is and the run loop discards the attempt. Do not make a separate commit for the status.
 17. Record any reusable learning you have not recorded yet (see **Recording Learnings**).
 18. If an entry in `.build-kit/AGENTS.md` turned out wrong or obsolete, retract it (see **Recording Learnings**).
 19. Finish the iteration.
+
+## The screen pass (a Waiting slice)
+
+The domain, its Context, its tests and its brief at `docs/screens/<slice>.md`
+are built and committed. Don't change them: if the screen can't be built
+without a change to the domain, that's a decision — escalate it (below).
+
+1. Steps 1–6 above as usual: context, learnings, branch, the slice.json.
+2. Invoke `/build-screen` and follow it **completely**. It reads the brief,
+   the slice, the board mockup and the project's visual language, builds the
+   LiveView and checks it with a throwaway script.
+3. **The review.** Spawn a reviewer: a fresh subagent that hasn't seen your
+   work. Give it the slice's title, the brief's path, the LiveView's path and
+   the screen node's id, and ask it to check the LiveView against the brief,
+   the mockup (`get_node`, `meta.pages`) and the `build-screen` skill, to rerun
+   a render check, and to answer with a list of findings — file:line, what,
+   why — or «no findings». It reads and checks; it doesn't edit. Fix every
+   finding that is right; for one you don't fix, record why with
+   `npx @eventmodelers/cli info "<why>" --kind decision`.
+4. `mix precommit`, then commit ALL changes with message
+   `feat: [Slice Name] · screen` and merge back to main as FF merge.
+5. Record `Done` with `npx @eventmodelers/cli slice-status Done` (or the
+   task's `Target status:`). The browser check is the product owner's QA; it
+   is not part of this turn.
+6. Steps 17–19 above: learnings, retractions, finish.
 
 ## Escalating Ambiguity
 
@@ -130,9 +161,10 @@ before your turn. If the file is still a stub of about 230 bytes — six fields,
 no `fields`, no `events`, no `specifications` — refresh it with
 `npx @eventmodelers/cli fetch --context <context>` before building anything.
 
-**This kit does not build screens.** If the slice has `screens`, build the
+**Screens are a second pass.** On a Planned slice with `screens`, build the
 domain, write the **screen brief** at `docs/screens/<slice>.md` — template in
-`.build-kit/CLAUDE.md` — and **stop**. Don't invent an interface.
+`.build-kit/CLAUDE.md` — and **stop**: don't invent an interface. The screen is
+built when the slice comes back as Waiting (**The screen pass**).
 
 **Quality gate:** `mix precommit`. Fix it before committing — never commit with
 `--warnings-as-errors` red.

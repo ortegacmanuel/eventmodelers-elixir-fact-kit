@@ -226,14 +226,17 @@ command is not on the board as scenarios — it is in the command's
 - **An older board may still carry shape scenarios.** Don't build them as
   domain rules: invoke `request-feedback` to have them removed from the board.
 
-## What this kit does NOT do: screens
+## Screens: not in the first pass
 
 `slice.json` carries the screen as metadata — `title`, `fields`, `dependencies`
 and the prose in `description` — but **not as a design**. Whatever HTML lives on
-the board never travels in the payload. LiveViews are written by hand.
+the board never travels in the payload.
 
 If the slice has `screens`: **build the domain, write the screen brief, stop.**
-Don't invent an interface.
+Don't invent an interface. With handover on, the slice is recorded `Waiting`
+and comes back for a second pass, which builds the screen from the brief with
+the `build-screen` skill and a fresh reviewer (`backend-prompt.md`, «The screen
+pass»).
 
 ### The screen brief
 
@@ -272,9 +275,21 @@ Slice `<title>` · node `<screen node id>` · written by the loop on <date>.
 <Mockup: "designed on the board — `get_node` with the id above", or
 "no mockup on the board".>
 
+## Where it lives
+
+<The route and LiveView that already host this slice or its read model (look
+in `router.ex` and the LiveViews that call its Context). A new slice's screen
+almost always goes into an existing LiveView. If it needs a new route or a new
+entry in the navigation, say so here and stop there: that is the product
+owner's decision, not the builder's.>
+
 ## How it's entered
 
-<The Context's public function, with its signature and what it returns. Verbatim.>
+<The Context's public function, with its signature and what it returns. Verbatim.
+Every read the screen needs, not only the slice's own: whose it is (the not-found
+case) and what goes in the header, each with its Context function. And the URL:
+the params it takes and who links to it (`grep` the path, including paths built
+as strings).>
 
 ## What it returns
 
@@ -289,6 +304,15 @@ always "the event that carries it hasn't arrived".>
 
 <Only if the slice has a command. The function, its arguments, and **the error
 atoms it can return**, which the screen has to translate into messages.>
+
+## After the interaction
+
+<Only if the slice has a command. The main path: the interaction (which button
+or form), what follows when it succeeds — navigate to `<route>`, or stay and
+repaint `<read model>` — the flash message if there is one, and the screen it
+ends on. Cancelling and a failed validation are left to the builder. Take it
+from the board's description and the slice's flow; if the board doesn't say,
+write "the board doesn't say" rather than inventing a destination.>
 
 ## States to render
 
@@ -313,8 +337,9 @@ you just wrote.** If you don't know what a field means, quote the board's
 
 ### When the screen gets built
 
-Whoever builds the LiveView from the brief follows the same idea as the domain:
-the screen holds presentation only.
+The second pass (a `Waiting` slice) builds it with the `build-screen` skill.
+Whoever builds the LiveView follows the same idea as the domain: the screen
+holds presentation only.
 
 - **One form, from the command.** `to_form(<Command>.changeset(params, derived))`
   in `mount` and on every `phx-change`, with `action: :validate`. The values the
