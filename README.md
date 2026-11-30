@@ -23,7 +23,7 @@ loop built from it, and the screens written afterwards.
 | `.build-kit/LEARNED.md` | the traps this kit has already paid for, read before every slice. `AGENTS.md` is not shipped: the CLI generates it from what the loop learns |
 | `.build-kit/lib/*.md` | the ralph loop prompts, and `AGENT.md`: a pointer to where each thing lives, since its old content is now in the prompts, `LEARNED.md` and the generated `AGENTS.md` |
 | project root | a real Phoenix app: endpoint, router, layouts, assets, supervision tree — compiles and its tests pass as installed |
-| `{:datumo, "~> 0.3"}` | the framework, from Hex: [Datumo](https://github.com/ortegacmanuel/datumo). `Decide`, `StateChange`, `StateView`, `Event`, `Command`, `Query`, `Scenario`, `Rules` |
+| `{:datumo, "~> 0.4"}` | the framework, from Hex: [Datumo](https://github.com/ortegacmanuel/datumo). `Decide`, `StateChange`, `StateView`, `Event`, `Command`, `Query`, `Scenario`, `Rules` |
 | `lib/my_app/application.ex` | starts FACT and the `TaskSupervisor`; the only framework code the app keeps |
 | `test/my_app/rules_test.exs` | the architecture rules (`Datumo.Rules`): slice isolation, the slice contract, scenario tests are the board's, events match the board, every automation's queue exposes `pending/0`, no persistence |
 | `config :my_app, Datumo.Rules` | the project's declared domain modules, and what doesn't comply with a rule yet |
@@ -34,7 +34,7 @@ The shared skills — `connect`, `learn-eventmodelers-api`, `update-slice-status
 
 **A framework on Hex and 1,750 lines of instructions.** The framework is what
 runs; the instructions are what makes an agent produce the same shape every time.
-This kit is written for Datumo 0.3; the skills say so, and Datumo's
+This kit is written for Datumo 0.4; the skills say so, and Datumo's
 [CHANGELOG](https://github.com/ortegacmanuel/datumo/blob/main/CHANGELOG.md)
 says what each version changes in a slice.
 
@@ -75,7 +75,9 @@ tree. One `sed` to rename the namespace and you're building slices.
 **Already have a project? Don't run `init`.** It copies `templates/root/` over
 your files before it prompts about anything — the one question it asks is about
 `.build-kit/`, by which point `mix.exs` and `config/` are already gone. Install
-into an empty directory and copy across the four things `INSTALL.md` lists.
+into an empty directory, copy across `.build-kit/`, the `build-*` skills and
+`docs/screens/`, and run `mix igniter.install datumo` in your project for the
+rest (`INSTALL.md`, step 2).
 
 **And `--hooks` now installs something.** `.githooks/pre-commit` runs the slice
 commit-scope guard: a commit that touches two slices, or that changes the

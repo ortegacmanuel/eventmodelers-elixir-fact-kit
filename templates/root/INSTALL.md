@@ -61,15 +61,25 @@ follows is what you want.
 Don't take the root files — they'd overwrite yours. Decline them, or install
 into an empty directory and copy across only what you need:
 
-**Always:** `test/my_app/rules_test.exs` (the architecture rules), the
-`config :my_app, Datumo.Rules` block from `config/config.exs`, and
-`docs/screens/`. The framework itself comes from Hex.
+**Then, in your project, one command** brings the framework and the thin layer:
 
-**Merge into your `mix.exs`:**
+```sh
+mix igniter.install datumo
+```
+
+It adds FACT and a `TaskSupervisor` to your supervision tree, `fact_db/0`,
+`:fact_path` per environment (absolute in production, since a release starts
+with its cwd inside its own `bin/`), `datumo.setup` in the `setup`, `test` and
+`phx.server` aliases and `datumo.reset` before `test`, and the architecture
+rules (`config :my_app, Datumo.Rules` and `test/my_app/rules_test.exs`). It
+changes nothing that's already there, so it can run again.
+
+**Copy from the empty install:** `.build-kit/`, `.claude/skills/build-*` and
+`docs/screens/`.
+
+**Merge into your `mix.exs` by hand:**
 
 ```elixir
-{:datumo, "~> 0.3"},                 # the framework
-{:fact, "~> 0.4.2"},
 {:req, "~> 0.5"},                    # only if a slice calls an external system
 {:lazy_html, "0.1.11", only: :test}, # pinned — see the comment in the shipped mix.exs
 ```
@@ -77,23 +87,3 @@ into an empty directory and copy across only what you need:
 ```elixir
 def cli, do: [preferred_envs: [precommit: :test]]
 ```
-
-…and the aliases, where **`fact.setup` must appear in `setup`, `test` and
-`phx.server`**. Without the store created, `Application.fact_db/0` raises after
-two seconds and takes down whatever the caller was doing. The first time it
-bites is on `mix phx.server`, where it reads like a LiveView crash.
-
-**Merge into your `Application.start/2`,** before the Endpoint:
-
-```elixir
-{Fact.Supervisor, databases: [Application.get_env(:my_app, :fact_path, "data/fact_db")]},
-{Task.Supervisor, name: MyApp.TaskSupervisor},
-```
-
-**And copy `fact_db/0` and `ledger_alive?/1`** from the shipped
-`application.ex`. The retry is not decoration: FACT registers the context
-before the ledger takes the file lock, so an id returned in between looks fine
-and blows up on the first append.
-
-**Config:** `fact_path` per environment — and **absolute in production**, since
-a release starts with its cwd inside its own `bin/`.

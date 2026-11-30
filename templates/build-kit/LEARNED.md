@@ -50,7 +50,7 @@ itself, move it here — or, if it's a rule, into `CLAUDE.md`.
   `data/fact_db/events/<xx>/<id>` — they're plain JSON.
 - **The store must exist before boot.** If it doesn't, `Application.fact_db/0`
   **raises** after two seconds and takes down whatever the user was doing. That's
-  why `fact.setup` is in the aliases for `test`, `setup` **and** `phx.server`.
+  why `datumo.setup` is in the aliases for `test`, `setup` **and** `phx.server`.
 - **`mix precommit` compiles with `--warnings-as-errors`.** A
   `defp f(x, y \\ %{})` whose default is never used is a warning, and it fails
   the gate.

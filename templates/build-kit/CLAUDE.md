@@ -5,8 +5,8 @@ lets an agent implement a slice without anyone having to review where each file
 goes or what each thing is called.
 
 Domain events live in `lib/my_app/slices/<slice>/`, one per file. The framework
-is [Datumo](https://hexdocs.pm/datumo) (`{:datumo, "~> 0.3"}`; this blueprint is
-written for 0.3). Its source is in `deps/datumo/lib/datumo/` — read it before
+is [Datumo](https://hexdocs.pm/datumo) (`{:datumo, "~> 0.4"}`; this blueprint is
+written for 0.4). Its source is in `deps/datumo/lib/datumo/` — read it before
 your first slice: `decide.ex`, `reader.ex`, `state_change.ex`, `state_view.ex`,
 `event.ex`, `command.ex`, `scenario.ex`.
 
@@ -112,7 +112,7 @@ your first slice: `decide.ex`, `reader.ex`, `state_change.ex`, `state_view.ex`,
   TODO queue, an adapter — carries `@moduletag :extra`. The default suite
   excludes it; run it with `mix test --include extra`.
 - The test `fact` store is emptied at the start of every `mix test`
-  (`fact.reset`). The whole suite takes seconds: there is no reason to skip it.
+  (`datumo.reset`). The whole suite takes seconds: there is no reason to skip it.
 
 ## Building a slice
 

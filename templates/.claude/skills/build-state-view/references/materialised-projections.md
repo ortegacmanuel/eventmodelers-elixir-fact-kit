@@ -103,7 +103,7 @@ stops being able to tell you what happened.
 ```elixir
 # aliases — the mirror gets its own setup, and `test` needs it too
 "mirror.setup": ["ecto.create --quiet", "ecto.migrate"],
-test: ["fact.setup", "ecto.create --quiet", "ecto.migrate --quiet", "test"],
+test: ["datumo.reset", "datumo.setup", "ecto.create --quiet", "ecto.migrate --quiet", "test"],
 ```
 
 The projector subscribes with `Fact.subscribe/3` and `position:` from the stored
