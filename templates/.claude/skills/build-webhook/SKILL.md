@@ -5,6 +5,9 @@ description: Implements a slice whose trigger is an inbound external event — a
 
 # Build a webhook slice
 
+Written for **Datumo 0.3** (`{:datumo, "~> 0.3"}`). The framework's source is in
+`deps/datumo/lib/datumo/`; its docs at https://hexdocs.pm/datumo.
+
 > First, read the slice definition from `.slices/{Context}/{slicename}/slice.json` before doing anything else
 > (in this kit, `.build-kit/.slices/…`). That file is the **source of
 > truth**. Never invent fields that aren't there.

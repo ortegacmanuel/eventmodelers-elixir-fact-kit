@@ -5,6 +5,9 @@ description: Implements a read slice (a read model folded from events, no tables
 
 # Build a read slice
 
+Written for **Datumo 0.3** (`{:datumo, "~> 0.3"}`). The framework's source is in
+`deps/datumo/lib/datumo/`; its docs at https://hexdocs.pm/datumo.
+
 > First, read the slice definition from `.slices/{Context}/{slicename}/slice.json` before doing anything else
 > (in this kit, `.build-kit/.slices/…`). That file is the **source of
 > truth** for every field and every piece of metadata. Never invent fields that
@@ -34,7 +37,7 @@ A view that is **folded on the fly from the events**. In this stack there is **n
 migration, no table, no materialised projection**: you read and reduce.
 
 ```
-Context.read(args)  →  MyApp.StateView.read(db, ReadModel, args)
+Context.read(args)  →  Datumo.StateView.read(db, ReadModel, args)
                               1. Reader.read(db, ReadModel.query(args))
                               2. fold with ReadModel.initial_state/0 + ReadModel.apply_event/2
                               3. ReadModel.next_query(state) → read what's new, fold again (optional)
@@ -67,12 +70,12 @@ Two files, not four: `read_model.ex` and `context.ex`. No command, no event.
 
 ```elixir
 defmodule MyApp.Slices.<Slice>.ReadModel do
-  @behaviour MyApp.StateView
+  @behaviour Datumo.StateView
 
   @impl true
   def query(<key>) do
-    Fact.QueryItem.types(["<EventA>", "<EventB>"])
-    |> Fact.QueryItem.tags(["<entity>:#{<key>}"])
+    Datumo.Query.types(["<EventA>", "<EventB>"])
+    |> Datumo.Query.tags(["<entity>:#{<key>}"])
   end
 
   @impl true
@@ -111,7 +114,7 @@ when none are new.
 @impl true
 def next_query(state) do
   for id <- state.reception_ids,
-      do: Fact.QueryItem.types(["ReceptionRegistered"]) |> Fact.QueryItem.tags(["reception:#{id}"])
+      do: Datumo.Query.types(["ReceptionRegistered"]) |> Datumo.Query.tags(["reception:#{id}"])
 end
 ```
 
@@ -153,7 +156,7 @@ them. `mapping` is the only place they appear.
 
 ### The tag scopes the view
 
-`Fact.QueryItem.tags(["check:#{id}"])` answers "how is **this one** doing".
+`Datumo.Query.tags(["check:#{id}"])` answers "how is **this one** doing".
 `tags(["session:#{id}"])` answers "what did **I** ask for". Different views even
 though they fold the same events, and the board usually has both.
 
@@ -199,14 +202,14 @@ may not be what the screen wants.
 defmodule MyApp.Slices.<Slice>.Context do
   alias MyApp.Slices.<Slice>.ReadModel
 
-  def read(<key>), do: MyApp.StateView.read(MyApp.Application.fact_db(), ReadModel, <key>)
+  def read(<key>), do: Datumo.StateView.read(MyApp.Application.fact_db(), ReadModel, <key>)
 end
 ```
 
 Always `read`: `read/1` with the read model's args, `read/0` when it takes
-none (`MyApp.StateView.read(db, ReadModel, nil)`).
+none (`Datumo.StateView.read(db, ReadModel, nil)`).
 
-One line. `StateView.read/3` reads through `MyApp.Reader` (indexes, never a
+One line. `StateView.read/3` reads through `Datumo.Reader` (indexes, never a
 ledger scan), follows `next_query/1` and calls `project/2`.
 
 **A TODO queue — a read model that feeds an AUTOMATION — exposes `pending/0`**,
@@ -215,10 +218,10 @@ this slice exists (see `/build-automation` Step 1). If what's pending depends on
 the date, the `Context` reads the clock and passes it in; `ReadModel` stays pure.
 
 ```elixir
-def pending, do: MyApp.StateView.read(MyApp.Application.fact_db(), ReadModel, Date.utc_today())
+def pending, do: Datumo.StateView.read(MyApp.Application.fact_db(), ReadModel, Date.utc_today())
 ```
 
-`test/my_app/automation_queue_test.exs` fails if a processor's queue is built
+The `:automation_queue` rule (`Datumo.Rules`) fails if a processor's queue is built
 without it.
 
 No presentation formatting in `project/2` either: formatted strings, translated
@@ -234,7 +237,7 @@ text and rendering decisions belong to the screen, not the model.
 defmodule MyApp.Slices.<Slice>.CoreTest do
   use ExUnit.Case, async: true
 
-  import MyApp.Scenario
+  import Datumo.Scenario
 
   alias MyApp.Slices.<Slice>.ReadModel
   alias MyApp.Slices.<OtherSlice>.<EventA>
@@ -252,11 +255,11 @@ end
 - **One `describe` per specification in `slice.json`, with its literal title,
   and nothing else.** No test outside a `describe`: not the empty state, not
   the order of arrival, not an event the view ignores. If a case matters, it
-  goes on the board first. `scenario_tests_test.exs` checks the titles against
+  goes on the board first. The `:board_scenarios` rule (`Datumo.Rules`) checks the titles against
   `slice.json`.
 - **`given`, `read`, `expect` — and nothing else.** No helper functions in the
   test; every event written out. `read/3` runs the same code as
-  `MyApp.StateView.read/3` — `query/1`, `next_query/1`, the fold and
+  `Datumo.StateView.read/3` — `query/1`, `next_query/1`, the fold and
   `project/2` — over the `given`, stored with the production tags. A query that
   doesn't select an event the scenario needs fails it, and the failure lists the
   `given` events nothing read. No store, no `Context`.
@@ -293,7 +296,7 @@ mix test test/my_app/slices/<slice>/
 - [ ] `query/1` names **every** event type that appears in the `mapping:` values.
 - [ ] The `derived:` fields are computed, not stored.
 - [ ] Every `specifications[]` has its `describe`.
-- [ ] Reads go through `MyApp.Reader.read/2`, not `Fact.read/2`.
+- [ ] Reads go through `Datumo.Reader.read/2`, not `Fact.read/2`.
 - [ ] If the slice has `screens`, you have **not** written an interface: you have
       written the **screen brief** at `docs/screens/<slice>.md`, as
       `.build-kit/CLAUDE.md` requires.

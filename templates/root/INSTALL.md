@@ -5,7 +5,7 @@
 The kit ships a working Phoenix project: `mix.exs`, `config/`, endpoint,
 router, layouts, assets, and the FACT framework already wired into the
 supervision tree. It compiles and `mix precommit` passes as installed — the
-tests are the framework's guards, and the kit's CI checks that on every push.
+tests are the architecture rules, and the kit's CI checks that on every push.
 The five Phoenix generates are tagged `:extra` and run with
 `mix test --include extra`.
 
@@ -61,14 +61,14 @@ follows is what you want.
 Don't take the root files — they'd overwrite yours. Decline them, or install
 into an empty directory and copy across only what you need:
 
-**Always:** `lib/my_app/{command,decide,event,reader,state_change,state_view}.ex`
-— the framework itself —, `test/support/scenario.ex` (what every slice's tests
-run through; `test/support` must be in your test `elixirc_paths`), the guards in
-`test/my_app/`, and `docs/screens/`.
+**Always:** `test/my_app/rules_test.exs` (the architecture rules), the
+`config :my_app, Datumo.Rules` block from `config/config.exs`, and
+`docs/screens/`. The framework itself comes from Hex.
 
 **Merge into your `mix.exs`:**
 
 ```elixir
+{:datumo, "~> 0.3"},                 # the framework
 {:fact, "~> 0.4.2"},
 {:req, "~> 0.5"},                    # only if a slice calls an external system
 {:lazy_html, "0.1.11", only: :test}, # pinned — see the comment in the shipped mix.exs

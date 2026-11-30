@@ -1,4 +1,4 @@
-# The scaffold a project gets on install has to compile and pass its own guards
+# The scaffold a project gets on install has to compile and pass its own rules
 # as shipped. Checked on every push instead of by hand after each change.
 name: Scaffold
 
@@ -36,6 +36,6 @@ jobs:
         working-directory: /tmp/scaffold
         run: mix format --check-formatted
 
-      - name: Tests and guards
+      - name: Tests and architecture rules
         working-directory: /tmp/scaffold
         run: mix test

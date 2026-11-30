@@ -11,8 +11,9 @@ itself, move it here — or, if it's a rule, into `CLAUDE.md`.
 
 ## The framework
 
-- `lib/my_app/`: `decide.ex`, `reader.ex`, `state_change.ex`, `state_view.ex`,
-  `event.ex`, `command.ex`. **Don't touch them** unless asked.
+- Datumo, in `deps/datumo/lib/datumo/`: `decide.ex`, `reader.ex`,
+  `state_change.ex`, `state_view.ex`, `event.ex`, `command.ex`, `scenario.ex`.
+  **Don't touch it**: a change to the framework goes to Datumo, not to `deps/`.
 - `Decide` waits until the write is visible before returning: `Fact.append/3`
   confirms 7–10 ms before a subsequent read can see it. Without that wait, a
   LiveView that writes and immediately repaints shows the old state.
@@ -23,7 +24,7 @@ itself, move it here — or, if it's a rule, into `CLAUDE.md`.
   append condition anchored at 0 — which is what happens when the fold finds
   nothing — FACT scans the entire ledger. Measured: 29 ms at 531 events,
   **4.5 s at 157,711**. The fix is anchoring on a visibility mark; the seam is
-  documented in `Decide.read_and_fold/3`.
+  documented in `Datumo.Decide.read_and_fold/3`.
 
 ## About `slice.json`
 

@@ -5,8 +5,10 @@ lets an agent implement a slice without anyone having to review where each file
 goes or what each thing is called.
 
 Domain events live in `lib/my_app/slices/<slice>/`, one per file. The framework
-is in `lib/my_app/` — read it before your first slice: `decide.ex`, `reader.ex`,
-`state_change.ex`, `state_view.ex`, `event.ex`, `command.ex`.
+is [Datumo](https://hexdocs.pm/datumo) (`{:datumo, "~> 0.3"}`; this blueprint is
+written for 0.3). Its source is in `deps/datumo/lib/datumo/` — read it before
+your first slice: `decide.ex`, `reader.ex`, `state_change.ex`, `state_view.ex`,
+`event.ex`, `command.ex`, `scenario.ex`.
 
 ## File constraints
 
@@ -14,8 +16,12 @@ is in `lib/my_app/` — read it before your first slice: `decide.ex`, `reader.ex
   `test/my_app/slices/<slice>/*`. Nothing else, unless the skill you're running
   says so explicitly.
 - **One slice, one folder.** Never files from two slices mixed together.
-- **Don't touch `lib/my_app/` (the framework)** or `lib/my_app_web/` unless
-  asked. This kit doesn't build screens — see below.
+- **`config :my_app, Datumo.Rules` is the project's, not the loop's.** Never add
+  a slice to `pending:`, a module to `domain:` or a rule to `off:` to get past a
+  failing rule: fix the slice. Taking an entry *out* of `pending:` once the
+  slice complies is expected (the rule fails until you do).
+- **Don't touch `deps/datumo/` (the framework), `lib/my_app/application.ex`**
+  or `lib/my_app_web/` unless asked. This kit doesn't build screens — see below.
 
 ## Standards
 
@@ -52,13 +58,13 @@ is in `lib/my_app/` — read it before your first slice: `decide.ex`, `reader.ex
   `Decider`: `query`, `initial_state`, `apply_event`, `execute`, and when needed
   `next_query` and an overridden `append_condition`. A `ReadModel`: `query`,
   `initial_state`, `apply_event`, and when needed `next_query` and `project`.
-  No other `def` or `defp`; `slice_contract_test.exs` enforces it.
-- **Every read model goes through `MyApp.StateView.read/3`**: `context.ex` is
+  No other `def` or `defp`; the `:slice_contract` rule (`Datumo.Rules`) enforces it.
+- **Every read model goes through `Datumo.StateView.read/3`**: `context.ex` is
   one line.
-- **Every write goes through `MyApp.Decide.execute/4`.** Never call
+- **Every write goes through `Datumo.Decide.execute/4`.** Never call
   `Fact.append` directly: `Decide` is what retries on concurrency conflicts and
   what waits until the write is visible.
-- **Every read goes through `MyApp.Reader.read/2`**, not `Fact.read` directly:
+- **Every read goes through `Datumo.Reader.read/2`**, not `Fact.read` directly:
   it picks an index instead of scanning the ledger.
 - **A slice names only itself, the framework and the declared domain
   modules.** Slices share only the events — their type and fields as on the
@@ -73,10 +79,11 @@ is in `lib/my_app/` — read it before your first slice: `decide.ex`, `reader.ex
     matters is checked again in that command's `execute/2`.
   - **Declared domain modules** are shared knowledge that folds no events: a
     catalogue, a version, a calendar rule. They are pure (no store, no clock)
-    and listed in `test/my_app/slice_isolation_test.exs`. Declaring one is the
-    project's decision, never the loop's: if you need one, `request-feedback`.
+    and listed under `domain:` in `config :my_app, Datumo.Rules`. Declaring one
+    is the project's decision, never the loop's: if you need one, `request-feedback`.
 
-  `slice_isolation_test.exs` enforces all of it.
+  The `:slice_isolation` rule (`Datumo.Rules`, run by
+  `test/my_app/rules_test.exs`) enforces all of it.
 - **Pure `append` by default.** Re-evaluating must be free; the last event in
   log order wins.
 
@@ -90,14 +97,14 @@ is in `lib/my_app/` — read it before your first slice: `decide.ex`, `reader.ex
     events, or the `SPEC_ERROR`'s atom;
   - a read slice: `given(events) |> read(ReadModel, args) |> expect(then)`.
 
-  `given`, `decide`, `read` and `expect` come from `MyApp.Scenario`
-  (`test/support/scenario.ex`): the `given` is stored with the production tags
+  `given`, `decide`, `read` and `expect` come from `Datumo.Scenario`
+  (`deps/datumo/lib/datumo/scenario.ex`): the `given` is stored with the production tags
   and read through the slice's own `query/1` and `next_query/1`, so a wrong
   query fails the scenario. No helper functions in the tests, and never a
   hand-folded state.
 
   No test outside a `describe`, and none of the command's shape, the initial
-  state, the tags or the order of arrival. `test/my_app/scenario_tests_test.exs`
+  state, the tags or the order of arrival. The `:board_scenarios` rule (`Datumo.Rules`)
   enforces it against `slice.json`.
 - **Never tests of screens, controllers or plugs** (`test/my_app_web/`): they
   aren't written and aren't rebuilt.
@@ -207,7 +214,7 @@ So the board's `SPEC_ERROR` scenarios are **domain rules**, and the shape of a
 command is not on the board as scenarios — it is in the command's
 `fields[]`. The build splits along the same line:
 
-- **Shape → the command.** A command is `use MyApp.Command` plus an
+- **Shape → the command.** A command is `use Datumo.Command` plus an
   `embedded_schema` with the board's fields: every field is required unless
   it's `optional: true` on the board. `<Command>.new/2` returns `{:ok, cmd}` or
   `{:error, %Ecto.Changeset{}}`. A closed list or a format stated in the
@@ -363,9 +370,9 @@ holds presentation only.
 ```
 lib/my_app/slices/<slice>/
 ├── <slice>.ex         # command struct         (write slices only)
-├── <event>.ex         # @derive {MyApp.Event, type:, tags:} + defstruct
-├── decider.ex         # use MyApp.StateChange — the invariants (write slices)
-├── read_model.ex      # @behaviour MyApp.StateView — the fold    (read slices)
+├── <event>.ex         # @derive {Datumo.Event, type:, tags:} + defstruct
+├── decider.ex         # use Datumo.StateChange — the invariants (write slices)
+├── read_model.ex      # @behaviour Datumo.StateView — the fold    (read slices)
 ├── context.ex         # public API: generate, build, Decide.execute
 └── processor.ex       # automations only: GenServer polling the TODO queue
 
@@ -386,7 +393,7 @@ the slice's name is already in the module:
 | read | `read/0` or `read/1`, with the read model's args | `Catalogue.Context.read()` |
 | TODO queue | `pending/0` | `OverdueLoans.Context.pending()` |
 
-`context_api_test.exs` fails on a `context.ex` without it.
+The `:context_api` rule (`Datumo.Rules`) fails on a `context.ex` without it.
 
 **Once you have a slice built, read it before the next one.** Existing code
 beats these templates: if they diverge, the template is stale.

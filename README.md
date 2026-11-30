@@ -23,16 +23,20 @@ loop built from it, and the screens written afterwards.
 | `.build-kit/LEARNED.md` | the traps this kit has already paid for, read before every slice. `AGENTS.md` is not shipped: the CLI generates it from what the loop learns |
 | `.build-kit/lib/*.md` | the ralph loop prompts, and `AGENT.md`: a pointer to where each thing lives, since its old content is now in the prompts, `LEARNED.md` and the generated `AGENTS.md` |
 | project root | a real Phoenix app: endpoint, router, layouts, assets, supervision tree — compiles and its tests pass as installed |
-| `lib/my_app/` | the framework: `decide`, `reader`, `state_change`, `state_view`, `command`, `event` |
-| `test/support/scenario.ex` | `MyApp.Scenario`: the board's scenarios as `given \|> decide/read \|> expect` |
-| `test/my_app/` | the guards: slice isolation, scenario tests only, the read path agrees with FACT, every automation's queue exposes `pending/0`, no Ecto in the domain |
+| `{:datumo, "~> 0.3"}` | the framework, from Hex: [Datumo](https://github.com/ortegacmanuel/datumo). `Decide`, `StateChange`, `StateView`, `Event`, `Command`, `Query`, `Scenario`, `Rules` |
+| `lib/my_app/application.ex` | starts FACT and the `TaskSupervisor`; the only framework code the app keeps |
+| `test/my_app/rules_test.exs` | the architecture rules (`Datumo.Rules`): slice isolation, the slice contract, scenario tests are the board's, events match the board, every automation's queue exposes `pending/0`, no persistence |
+| `config :my_app, Datumo.Rules` | the project's declared domain modules, and what doesn't comply with a rule yet |
 | `docs/screens/` | a worked example of a screen brief |
 
 The shared skills — `connect`, `learn-eventmodelers-api`, `update-slice-status`,
 `request-feedback` — come from the CLI itself.
 
-**About 560 lines of framework Elixir and 1,750 lines of instructions.** The Elixir is what
+**A framework on Hex and 1,750 lines of instructions.** The framework is what
 runs; the instructions are what makes an agent produce the same shape every time.
+This kit is written for Datumo 0.3; the skills say so, and Datumo's
+[CHANGELOG](https://github.com/ortegacmanuel/datumo/blob/main/CHANGELOG.md)
+says what each version changes in a slice.
 
 ## Phoenix + fact + what, exactly
 
@@ -41,16 +45,17 @@ indices by type and by tag. It does *not* tell you how a command decides, what
 happens when two writes race, how a read model gets built, how a domain struct
 becomes storable, or where any of it lives.
 
-Those 560 lines are that gap:
+Datumo is that gap:
 
 | module | what it solves |
 |---|---|
-| `decide.ex` | **the whole write path**: read → fold → decide → append. Optimistic concurrency (DCB), retry on conflict, and a wait until the write is visible to a subsequent read |
-| `reader.ex` | **the read path**: uses `fact`'s indices instead of scanning the ledger. Measured: 235 ms → 0.07 ms over 20,000 events |
-| `state_change.ex` | the contract for a write slice: `query`, `append_condition`, `initial_state`, `apply_event`, `execute`, and optionally `next_query` to follow a reference read in the first pass |
-| `state_view.ex` | the contract for a read slice: `query`, `initial_state`, `apply_event`, and optionally `next_query` and `project` (shape the folded state for the screen) |
-| `event.ex` | protocol: domain struct → `fact` map (`type`, `data`, **`tags`**), declared with `@derive` on the struct |
-| `command.ex` | `use MyApp.Command`: an `embedded_schema` with `new/2` and `changeset/2`, required fields unless the board says optional |
+| `Datumo.Decide` | **the whole write path**: read → fold → decide → append. Optimistic concurrency (DCB), retry on conflict, and a wait until the write is visible to a subsequent read |
+| `Datumo.Reader` | **the read path**: uses `fact`'s indices instead of scanning the ledger. Measured: 235 ms → 0.07 ms over 20,000 events |
+| `Datumo.StateChange` | the contract for a write slice: `query`, `append_condition`, `initial_state`, `apply_event`, `execute`, and optionally `next_query` to follow a reference read in the first pass |
+| `Datumo.StateView` | the contract for a read slice: `query`, `initial_state`, `apply_event`, and optionally `next_query` and `project` (shape the folded state for the screen) |
+| `Datumo.Event` | protocol: domain struct → `fact` map (`type`, `data`, **`tags`**), declared with `@derive` on the struct |
+| `Datumo.Command` | `use Datumo.Command`: an `embedded_schema` with `new/2` and `changeset/2`, required fields unless the board says optional |
+| `Datumo.Rules` | the architecture rules, run from one test file and configured in `config/` |
 
 **What you don't get, and that's half the point:** no database, no migrations,
 no Ecto schemas, no `Repo`, no projection tables. **Read models are folded on
@@ -144,12 +149,12 @@ shape; and the shell runs it.
 | `decider.ex` (write) | functional core, Decider shape | `initial_state` = initial state, `apply_event` = *evolve*, `execute` = *decide* — plus three DCB callbacks the classic Decider doesn't have: `query` (what to read), `append_condition` and `next_query` |
 | `read_model.ex` (read) | functional core | a fold (`initial_state` + `apply_event`) plus `project` — the read-side twin: *evolve* with no *decide* |
 | `context.ex` | imperative shell (the slice's part) | the clock, generated ids, error handling |
-| `MyApp.Decide` / `MyApp.StateView` | imperative shell (shared) | reading the store, the fold loop, the append, retries, the visibility wait |
+| `Datumo.Decide` / `Datumo.StateView` | imperative shell (shared) | reading the store, the fold loop, the append, retries, the visibility wait |
 | `processor.ex` | imperative shell | the polling loop and the external system |
 
 That's why the pure module is named for its role, not its layer: the call says
-what happens — `MyApp.Decide.execute(db, Decider, cmd)`,
-`MyApp.StateView.read(db, ReadModel, args)`.
+what happens — `Datumo.Decide.execute(db, Decider, cmd)`,
+`Datumo.StateView.read(db, ReadModel, args)`.
 
 ## Screens: a second pass
 
@@ -187,16 +192,16 @@ and here the brief is the handover.
 
 **Example slices in your project.** Some kits ship a sample slice to imitate
 and delete. This one doesn't, on purpose: every slice's code here traces back to
-a slice on the board, and the guards fail on events and tests the board doesn't
+a slice on the board, and the rules fail on events and tests the board doesn't
 have — an example without a board would be exactly that. The model the agent
 imitates is the skill for the slice's type: each `build-*` skill carries the
 code of its shape. To see real slices, see the worked example above.
 The scaffold itself is checked on every push (`.github/workflows/scaffold.yml`):
-it compiles with warnings as errors, is formatted, and its guards pass.
+it compiles with warnings as errors, is formatted, and its rules pass.
 
 ## Concurrent writes: the append condition holds from FACT 0.4.2
 
-`decide.ex` appends with a DCB condition: *fail if anything matching my query
+`Datumo.Decide` appends with a DCB condition: *fail if anything matching my query
 was written after the position I read*. FACT checks that condition against its
 **index files**, which it updates asynchronously. Up to FACT 0.4.1, a second
 conflicting write arriving within about a millisecond of the first could slip
@@ -215,12 +220,12 @@ What it means for you:
 
 - **A new error, retried for you.** If the indices don't catch up within half
   the append's timeout, `Fact.append` returns `{:error, :index_timeout}` and
-  writes nothing. `decide.ex` retries it like a conflict.
+  writes nothing. Datumo retries it like a conflict.
 - **Writes wait for the indices.** Unnoticeable at human pace. Under 1,000
   events/s of other writes, a guarded append went from ~110 to ~150 ms (median).
 - **The wait after each write stays.** The fix makes the check see every
   earlier write; it doesn't make the new event readable the moment
-  `Fact.append` returns. `decide.ex` still waits for that.
+  `Fact.append` returns. Datumo still waits for that.
 
 ## Three rules `slice.json` doesn't tell you
 
@@ -231,14 +236,14 @@ by hand and hitting them:
 1. **Tags come from `idAttribute: true`.** `slice.json` ships `tags: []` on every
    element: they aren't empty, they're **underived**. And tags are the query keys
    for the entire system — a made-up tag doesn't fail, it silently stops finding
-   events downstream. The scenario tests catch it: `MyApp.Scenario` stores the
+   events downstream. The scenario tests catch it: `Datumo.Scenario` stores the
    `given` with the production tags and reads it back through the slice's own
    query, so a query that misses an event fails the test and names the event.
 2. **Generated fields travel on the command.** A `derived:append instant` looks
    like it's produced at write time; doing that inside the `Decider` breaks purity and
    leaves the decision impossible to test without a clock.
 3. **Validation doesn't get split** between `Decider` and `Context`. The board's
-   `SPEC_ERROR` scenarios run through `MyApp.Scenario` against the `Decider`, which
+   `SPEC_ERROR` scenarios run through `Datumo.Scenario` against the `Decider`, which
    never goes through `Context`.
 
 ## Loop quirks worth knowing
@@ -262,7 +267,7 @@ Not bugs in this kit — behaviour of the ralph loop that will bite you:
   the board's columns nor the dependencies, and changes over time. An
   automation can come before its TODO queue: it is built against
   `<Queue>.Context.pending/0`, logs a warning on every poll until the queue is
-  built, and `automation_queue_test.exs` checks the two agree once both are.
+  built, and the `:automation_queue` rule (`Datumo.Rules`) checks the two agree once both are.
 - **An automation's external system must be written on the board.** Name it in
   the AUTOMATION's description (a real API, or a fake that only logs). Without
   it, the processor records the fact and sends nothing.

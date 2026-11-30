@@ -5,6 +5,9 @@ description: Builds the LiveView for a slice whose domain is already built, from
 
 # Build a slice's screen
 
+Written for **Datumo 0.3** (`{:datumo, "~> 0.3"}`). The framework's source is in
+`deps/datumo/lib/datumo/`; its docs at https://hexdocs.pm/datumo.
+
 The domain is built and tested; the slice waits for its screen. Your job is the
 LiveView, nothing else: **presentation only**. The domain, its Context and its
 tests are not yours to change.

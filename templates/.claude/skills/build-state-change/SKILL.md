@@ -5,6 +5,9 @@ description: Implements a write slice (a command validated against replayed even
 
 # Build a write slice
 
+Written for **Datumo 0.3** (`{:datumo, "~> 0.3"}`). The framework's source is in
+`deps/datumo/lib/datumo/`; its docs at https://hexdocs.pm/datumo.
+
 > First, read the slice definition from `.slices/{Context}/{slicename}/slice.json` before doing anything else
 > (in this kit, `.build-kit/.slices/…`). That file is the **source of
 > truth** for every field, event and piece of metadata. Never invent fields that
@@ -25,7 +28,7 @@ Context.execute(params)  →  Decide.execute(db, Decider, cmd)
                               1. Reader.read(db, Decider.query(cmd))   → events
                               2. Enum.reduce(…, Decider.apply_event/2) → state
                               3. Decider.execute(cmd, state)           → {:ok, [ev]} | {:error, m}
-                              4. MyApp.Event.to_event/1                → maps
+                              4. Datumo.Event.to_event/1                → maps
                               5. Fact.append(db, …, {append_condition, pos})
                               6. wait until the write is visible
 ```
@@ -63,7 +66,7 @@ Pull out:
 
 ```elixir
 defmodule MyApp.Slices.<Slice>.<Slice> do
-  use MyApp.Command
+  use Datumo.Command
 
   embedded_schema do
     field :<entity>_id, :string
@@ -73,9 +76,9 @@ defmodule MyApp.Slices.<Slice>.<Slice> do
 end
 ```
 
-That's the whole file. `use MyApp.Command` (`lib/my_app/command.ex`) gives it
+That's the whole file. `use Datumo.Command` (`deps/datumo/lib/datumo/command.ex`) gives it
 `new/2` and `changeset/2`: **every field is required** unless named in
-`optional:` — `use MyApp.Command, optional: [:field_b]` for the fields with
+`optional:` — `use Datumo.Command, optional: [:field_b]` for the fields with
 `optional: true` on the board.
 
 **The fields are the ones in `commands[].fields[]` in `snake_case`**, plus the
@@ -129,7 +132,7 @@ isn't in the code".
 
 ```elixir
 defmodule MyApp.Slices.<Slice>.<Event> do
-  @derive {MyApp.Event,
+  @derive {Datumo.Event,
            type: "<Event>",
            tags: [:<entity>_id, :<other>_id, <sub>: [:<field>, "<subId>"]]}
   defstruct [:<entity>_id, :<other>_id, :<field>, :field_a]
@@ -137,7 +140,7 @@ end
 ```
 
 That's the whole file: the struct with every field in `events[].fields[]`, in
-`snake_case`, and its declaration. `MyApp.Event` (`lib/my_app/event.ex`)
+`snake_case`, and its declaration. `Datumo.Event` (`deps/datumo/lib/datumo/event.ex`)
 builds `%{type:, data:, tags:}` from it. `defstruct`, not a schema: nothing
 casts an event, and other slices read it as a raw map.
 
@@ -184,7 +187,7 @@ store keeps and the string other slices' `apply_event/2` match on, so it is
 declared, never derived from the module name: renaming a module must not rename
 a fact.
 
-`test/my_app/event_spec_test.exs` checks every event's `type:` and `tags:`
+The `:event_spec` rule (`Datumo.Rules`) checks every event's `type:` and `tags:`
 against `slice.json`.
 
 ---
@@ -195,14 +198,14 @@ against `slice.json`.
 
 ```elixir
 defmodule MyApp.Slices.<Slice>.Decider do
-  use MyApp.StateChange
+  use Datumo.StateChange
 
   alias MyApp.Slices.<Slice>.{<Command>, <Event>}
 
   @impl true
   def query(%<Command>{} = cmd) do
-    Fact.QueryItem.types(["<Event>"])
-    |> Fact.QueryItem.tags(["<entity>:#{cmd.<entity>_id}"])
+    Datumo.Query.types(["<Event>"])
+    |> Datumo.Query.tags(["<entity>:#{cmd.<entity>_id}"])
   end
 
   @impl true
@@ -273,7 +276,7 @@ folds, which rules refuse, what it records.
 - Nothing from another slice: no `Decider`, no `ReadModel`, no `Context`, no fold shared with
   other slices. A catalogue several slices need can be a declared domain
   module (`.build-kit/CLAUDE.md`), pure and folding no events.
-- `test/my_app/slice_contract_test.exs` fails on any other function in a
+- The `:slice_contract` rule (`Datumo.Rules`) fails on any other function in a
   `decider.ex`.
 
 ### Thresholds get justified
@@ -306,7 +309,7 @@ defmodule MyApp.Slices.<Slice>.Context do
   end
 
   defp write(cmd) do
-    MyApp.Decide.execute(MyApp.Application.fact_db(), Decider, cmd)
+    Datumo.Decide.execute(MyApp.Application.fact_db(), Decider, cmd)
   rescue
     e in RuntimeError ->
       Logger.error("could not write: #{Exception.message(e)}")
@@ -385,14 +388,14 @@ composition root and knows about everything it supervises.
 **One `describe` per specification in `slice.json`, with its literal title, and
 nothing else.** No test outside a `describe`: not the command's shape, not the
 tags, not an extra case the board doesn't have. If a case matters, it goes on
-the board first. `scenario_tests_test.exs` checks the titles against
+the board first. The `:board_scenarios` rule (`Datumo.Rules`) checks the titles against
 `slice.json`.
 
 ```elixir
 defmodule MyApp.Slices.<Slice>.CoreTest do
   use ExUnit.Case, async: true
 
-  import MyApp.Scenario
+  import Datumo.Scenario
 
   alias MyApp.Slices.<Slice>.{<Command>, <Event>, Decider}
   alias MyApp.Slices.<OtherSlice>.<GivenEvent>
@@ -420,17 +423,17 @@ test (`cmd()`, `given_event()`, a private fold): each scenario reads like the
 board's, with the command and every event written out. Module attributes for an
 id repeated across scenarios are fine.
 
-Why the scenario goes through `MyApp.Scenario` instead of folding the `given` by
+Why the scenario goes through `Datumo.Scenario` instead of folding the `given` by
 hand: in production the decision only sees what `query/1` reads. `decide/3`
-stores the `given` the way `MyApp.Decide` appends — through
-`MyApp.Event.to_event/1`, so with the production tags — and runs the production
+stores the `given` the way `Datumo.Decide` appends — through
+`Datumo.Event.to_event/1`, so with the production tags — and runs the production
 read-and-fold loop over it, `query/1` and `next_query/1` included. A query that
 forgets a type, asks for the wrong tag or misses a follow-up fails the scenario
 that needs it, and the failure lists the `given` events nothing read.
 
 Rules:
 
-- **The `Decider` through `MyApp.Scenario` only.** No store, no `Context`, no
+- **The `Decider` through `Datumo.Scenario` only.** No store, no `Context`, no
   `ConnCase`, and never `Decider.execute/2` on a hand-folded state.
 - **The data comes from `specifications[].given/when/then[].fields[].example`**,
   literally. Don't invent values: the board's are usually measured.
@@ -443,8 +446,8 @@ Rules:
 - `expect/2` takes a pattern: a struct or map names only the keys the scenario
   pins down; a list must have exactly the elements the scenario has.
 - A `SPEC_ERROR` scenario is a domain rule: `|> expect({:error, :<reason>})`.
-- The tags are pinned down by `event_spec_test.exs` against the board; no
-  per-slice test of `MyApp.Event.to_event/1` is needed.
+- The tags are pinned down by the `:event_spec` rule (`Datumo.Rules`) against the board; no
+  per-slice test of `Datumo.Event.to_event/1` is needed.
 - **Never compare `Map.keys/1` against a list** — the order isn't guaranteed and
   the assertion fails intermittently. Use `MapSet`.
 - **A fixture must never invent the shape of its own input.** Board examples are
@@ -475,14 +478,14 @@ Never commit with warnings.
 ## Final check against `slice.json`
 
 - [ ] Every field in `commands[].fields[]` is in the command's `embedded_schema`.
-- [ ] The command is `use MyApp.Command` + `embedded_schema`; only the
+- [ ] The command is `use Datumo.Command` + `embedded_schema`; only the
       `optional: true` fields in `optional:`; no shape rule the schema or the
       description doesn't state; no messages.
 - [ ] `context.ex` builds the command with `new/2` before calling `Decide`.
 - [ ] Every field in `events[].fields[]` is in the event struct.
 - [ ] No invented fields — except the generated ones from step 3.
 - [ ] No `@moduledoc`, no `@doc`, no comment restating the board (`.build-kit/CLAUDE.md`, "No prose in slices").
-- [ ] The event is `@derive {MyApp.Event, type:, tags:}` + `defstruct`; `type:`
+- [ ] The event is `@derive {Datumo.Event, type:, tags:}` + `defstruct`; `type:`
       is the board's title; every `idAttribute: true` / `tag: true` field or
       subfield is in `tags:`, and nothing else.
 - [ ] Every `specifications[]` has its `describe` in the test.

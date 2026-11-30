@@ -5,6 +5,9 @@ description: Implements an automation slice (a processor that watches a TODO que
 
 # Build an automation slice
 
+Written for **Datumo 0.3** (`{:datumo, "~> 0.3"}`). The framework's source is in
+`deps/datumo/lib/datumo/`; its docs at https://hexdocs.pm/datumo.
+
 > First, read the slice definition from `.slices/{Context}/{slicename}/slice.json` before doing anything else
 > (in this kit, `.build-kit/.slices/…`). That file is the **source of
 > truth**. Never invent fields that aren't there.
@@ -54,7 +57,7 @@ dependency is never a reason to stop. Hold the queue as a value in the
 processor's state (`Keyword.get(opts, :queue, Queue)`, Step 3), so this slice
 compiles before the queue exists, and note in the progress log that it is
 built against `<Queue>.Context.pending/0`. Until the queue is built, every poll
-logs a warning; that's expected. `test/my_app/automation_queue_test.exs`
+logs a warning; that's expected. The `:automation_queue` rule (`Datumo.Rules`)
 checks the two agree as soon as both exist. Invoke `request-feedback` only if
 the queue isn't on the board at all.
 

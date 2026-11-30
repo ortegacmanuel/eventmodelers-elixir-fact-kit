@@ -40,6 +40,9 @@ defmodule MyApp.MixProject do
   # Type `mix help deps` for examples and options.
   defp deps do
     [
+      # The framework: slices, the write and read paths, the architecture
+      # rules. https://hexdocs.pm/datumo
+      {:datumo, "~> 0.3"},
       # The event store: files, no database.
       {:fact, "~> 0.4.2"},
       # Ecto WITHOUT a database: only `Ecto.Changeset` over `embedded_schema`,

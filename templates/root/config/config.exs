@@ -10,6 +10,14 @@ import Config
 config :my_app,
   generators: [timestamp_type: :utc_datetime]
 
+# The architecture rules, run by test/my_app/rules_test.exs (Datumo.Rules).
+# The project's to decide, never the loop's: `domain:` lists the shared modules
+# that fold no events; `pending:` (per rule) what doesn't comply yet, and only
+# ever shrinks.
+config :my_app, Datumo.Rules,
+  domain: [],
+  pending: []
+
 # Configure the endpoint
 config :my_app, MyAppWeb.Endpoint,
   url: [host: "localhost"],
