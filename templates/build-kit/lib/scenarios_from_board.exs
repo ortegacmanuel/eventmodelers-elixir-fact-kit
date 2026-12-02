@@ -183,6 +183,25 @@ defmodule ScenariosFromBoard do
           else: {[], warn(ctx, "#{inspect(command)} has no field #{key}")}
       end)
 
+    # A generated field (an id, a timestamp) travels on the command, but the
+    # board writes its example only on the event `then` produces: take it
+    # from there.
+    given_keys = Enum.map(present(when_element), &key(&1["name"]))
+
+    generated =
+      for element <- spec["then"] || [],
+          element["type"] == "EVENT",
+          f <- present(element),
+          k = key(f["name"]),
+          k in known and k not in given_keys,
+          uniq: true,
+          do: {k, f}
+
+    pairs =
+      pairs ++
+        for {k, f} <- Enum.uniq_by(generated, &elem(&1, 0)),
+            do: "#{k}: #{value(f["example"], nil, ecto_type(command, k), :input)}"
+
     {name, ctx} = alias_of(command, ctx)
     decide = "%#{name}{#{Enum.join(pairs, ", ")}}"
 
@@ -348,7 +367,9 @@ defmodule ScenariosFromBoard do
 
   ## The file
 
-  defp alias_of(module, ctx), do: {module |> Module.split() |> List.last(), %{ctx | aliases: MapSet.put(ctx.aliases, module)}}
+  # A placeholder, resolved when the file is rendered: the last segment, or the
+  # whole name when two modules share it.
+  defp alias_of(module, ctx), do: {"@@#{inspect(module)}@@", %{ctx | aliases: MapSet.put(ctx.aliases, module)}}
 
   defp warn(ctx, message), do: %{ctx | warnings: [message | ctx.warnings]}
 
@@ -389,16 +410,21 @@ defmodule ScenariosFromBoard do
 
   defp render(module, title, scenarios, aliases) do
     by_last = Enum.group_by(aliases, &(&1 |> Module.split() |> List.last()))
+    clashing = for {_, ms} <- by_last, length(ms) > 1, m <- ms, into: MapSet.new(), do: m
+    short = MapSet.difference(aliases, clashing)
 
-    if dup = Enum.find(by_last, fn {_, ms} -> length(ms) > 1 end),
-      do: throw({:skip, "two modules named #{elem(dup, 0)}: #{inspect(elem(dup, 1))}; write this slice's scenarios by hand"})
-
-    alias_lines = aliases |> Enum.sort() |> Enum.map_join("\n", &"alias #{inspect(&1)}")
+    alias_lines = short |> Enum.sort() |> Enum.map_join("\n", &"alias #{inspect(&1)}")
 
     body =
       Enum.map_join(scenarios, "\n\n", fn s ->
         given = if s.given == [], do: "", else: "given [#{Enum.join(s.given, ", ")}]\n"
         "scenario #{inspect(s.name)} do\n#{given}#{s.body}\nend"
+      end)
+
+    body =
+      Regex.replace(~r/@@([\w.]+)@@/, body, fn _, name ->
+        m = Module.concat([name])
+        if MapSet.member?(short, m), do: m |> Module.split() |> List.last(), else: name
       end)
 
     """
