@@ -1,6 +1,7 @@
 # A slice's board scenarios as Datumo scenarios (`scenarios.ex`).
 #
-#     mix run .build-kit/lib/scenarios_from_board.exs "<Slice title>" [--write]
+#     mix run .build-kit/lib/scenarios_from_board.exs "<Slice title>"... [--write]
+#     mix run .build-kit/lib/scenarios_from_board.exs --all --write
 #
 # Reads the slice's `specifications` from `.build-kit/.slices/**/slice.json`
 # and writes one `scenario` per specification: the `given` events, the command
@@ -20,39 +21,65 @@
 defmodule ScenariosFromBoard do
   @slices_dir ".build-kit/.slices"
 
-  def main([title | flags]) do
+  def main(args) do
+    {flags, titles} = Enum.split_with(args, &String.starts_with?(&1, "--"))
     app = Mix.Project.config()[:app]
     model_module = Application.get_env(app, Datumo.Rules, [])[:model] || fail("no `model:` in config :#{app}, Datumo.Rules")
-    model = model_module.__datumo_model__()
-    slices = model |> Datumo.Model.slices() |> Enum.map(&elem(&1, 1))
-    slice = Enum.find(slices, &(&1.name == title)) || fail("#{inspect(title)} isn't in the model: declare it first")
-
+    slices = model_module.__datumo_model__() |> Datumo.Model.slices() |> Enum.map(&elem(&1, 1))
     jsons = slice_jsons()
-    board = Enum.find(jsons, &(&1["title"] == title)) || fail("no slice.json titled #{inspect(title)}")
 
-    ctx = %{
-      slice: slice,
+    base = %{
+      app: app,
+      slices: slices,
+      jsons: jsons,
       events: for(s <- slices, e <- s.produces, e.module, into: %{}, do: {e.name, e.module}),
       fields: field_defs(jsons),
-      aliases: MapSet.new(),
-      warnings: []
+      write?: "--write" in flags
     }
 
+    titles =
+      if "--all" in flags,
+        do: for(s <- slices, Enum.any?(jsons, &(&1["title"] == s.name and (&1["specifications"] || []) != [])), do: s.name),
+        else: titles
+
+    if titles == [], do: fail("usage: scenarios_from_board.exs \"<Slice title>\"... [--write] | --all --write")
+
+    failed =
+      for title <- titles,
+          reason = generate(title, base),
+          reason != :ok do
+        IO.puts(:stderr, "#{title}: #{reason}")
+        title
+      end
+
+    if failed != [] and "--all" not in flags, do: System.halt(1)
+  end
+
+  defp generate(title, base) do
+    slice = Enum.find(base.slices, &(&1.name == title)) || throw({:skip, "isn't in the model: declare it first"})
+    board = Enum.find(base.jsons, &(&1["title"] == title)) || throw({:skip, "no slice.json with this title"})
+
+    ctx = Map.merge(base, %{slice: slice, aliases: MapSet.new(), warnings: []})
+
     {scenarios, ctx} = Enum.map_reduce(board["specifications"] || [], ctx, &scenario/2)
-    if scenarios == [], do: fail("#{inspect(title)} has no scenarios on the board")
+    if scenarios == [], do: throw({:skip, "no scenarios on the board"})
 
     module = Module.concat(scenarios_namespace(slice), Scenarios)
     source = render(module, title, scenarios, ctx.aliases)
 
-    ctx.warnings |> Enum.reverse() |> Enum.uniq() |> Enum.each(&IO.puts(:stderr, "warning: " <> &1))
+    ctx.warnings |> Enum.reverse() |> Enum.uniq() |> Enum.each(&IO.puts(:stderr, "warning: #{title}: " <> &1))
 
-    if "--write" in flags do
-      path = "lib/#{app}/slices/#{folder(slice)}/scenarios.ex"
+    if base.write? do
+      path = "lib/#{base.app}/slices/#{folder(slice)}/scenarios.ex"
       File.write!(path, source)
       IO.puts("#{path}: #{length(scenarios)} scenario(s)")
     else
       IO.write(source)
     end
+
+    :ok
+  catch
+    {:skip, reason} -> reason
   end
 
   defp fail(message) do
@@ -322,7 +349,7 @@ defmodule ScenariosFromBoard do
     by_last = Enum.group_by(aliases, &(&1 |> Module.split() |> List.last()))
 
     if dup = Enum.find(by_last, fn {_, ms} -> length(ms) > 1 end),
-      do: fail("two modules named #{elem(dup, 0)}: #{inspect(elem(dup, 1))}; write this slice's scenarios by hand")
+      do: throw({:skip, "two modules named #{elem(dup, 0)}: #{inspect(elem(dup, 1))}; write this slice's scenarios by hand"})
 
     alias_lines = aliases |> Enum.sort() |> Enum.map_join("\n", &"alias #{inspect(&1)}")
 
