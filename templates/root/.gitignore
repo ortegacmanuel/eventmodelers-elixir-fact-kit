@@ -45,6 +45,9 @@ npm-debug.log
 .build-kit/lib/*
 !.build-kit/lib/*.md
 !.build-kit/lib/check-commit-scope.cjs
+!.build-kit/lib/datumo-reference.cjs
+!.build-kit/lib/check-scenarios.cjs
+!.build-kit/pending.json
 
 
 # The FACT event store and any other runtime data. Never version controlled:

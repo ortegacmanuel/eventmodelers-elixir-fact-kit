@@ -5,8 +5,8 @@ lets an agent implement a slice without anyone having to review where each file
 goes or what each thing is called.
 
 Domain events live in `lib/my_app/slices/<slice>/`, one per file. The framework
-is [Datumo](https://hexdocs.pm/datumo) (`{:datumo, "~> 0.6"}`; this blueprint is
-written for 0.6). Its source is in `deps/datumo/lib/datumo/` — read it before
+is [Datumo](https://hexdocs.pm/datumo) (`{:datumo, "~> 0.7"}`; this blueprint is
+written for 0.7). Its source is in `deps/datumo/lib/datumo/` — read it before
 your first slice: `decide.ex`, `reader.ex`, `state_change.ex`, `state_view.ex`,
 `event.ex`, `command.ex`, `scenario.ex`, `model.ex`.
 
@@ -20,8 +20,8 @@ your first slice: `decide.ex`, `reader.ex`, `state_change.ex`, `state_view.ex`,
   a slice to `pending:`, a module to `domain:` or a rule to `off:` to get past a
   failing rule: fix the slice. Taking an entry *out* of `pending:` once the
   slice complies is expected (the rule fails until you do).
-- **`lib/my_app/model.ex` is generated** (`mix datumo.gen.model`, step 7
-  below): never edit it by hand.
+- **`lib/my_app/model.ex` is written slice by slice**: you declare the slice
+  you're building (step 3 below) and touch no other slice's entry.
 - **Don't touch `deps/datumo/` (the framework), `lib/my_app/application.ex`**
   or `lib/my_app_web/` unless asked. This kit doesn't build screens — see below.
 
@@ -53,9 +53,12 @@ your first slice: `decide.ex`, `reader.ex`, `state_change.ex`, `state_view.ex`,
   command, decider and events, a `state_view` with its read model and the
   events it reads, an `automation` with its processor and to-do list. It's
   checked when it compiles (a decider that isn't a `Datumo.StateChange`, an
-  event a view reads that no slice produces…), and the `:board_model` rule
-  compares it with the board. It's generated from the board and the code
-  (step 7 of "Building a slice"), which is why the names below matter.
+  event a view reads that no slice produces…). Datumo doesn't know this board:
+  this kit translates it. `node .build-kit/lib/datumo-reference.cjs` writes
+  the board's built slices as a Datumo **reference model**
+  (`.build-kit/model.json`), and `mix datumo.validate` (and the
+  `:reference_model` rule) compare the model in code with it: same slices,
+  same names, same event tags. That's why the names below matter.
 
 - **A slice's pure module is named for its role.** A write slice has a
   `Decider` (`decider.ex`): it decides whether a command becomes events. A read
@@ -115,8 +118,9 @@ your first slice: `decide.ex`, `reader.ex`, `state_change.ex`, `state_view.ex`,
   hand-folded state.
 
   No test outside a `describe`, and none of the command's shape, the initial
-  state, the tags or the order of arrival. The `:board_scenarios` rule (`Datumo.Rules`)
-  enforces it against `slice.json`.
+  state, the tags or the order of arrival. `node .build-kit/lib/check-scenarios.cjs`
+  enforces it against `slice.json` (what doesn't comply yet is in
+  `.build-kit/pending.json`, and the list only shrinks).
 - **Never tests of screens, controllers or plugs** (`test/my_app_web/`): they
   aren't written and aren't rebuilt.
 - Anything that is not one of those — the mapping of an external response, a
@@ -146,7 +150,13 @@ your first slice: `decide.ex`, `reader.ex`, `state_change.ex`, `state_view.ex`,
    hints, into the same `.build-kit/.slices/` and the same folder names.
 
 1. Read `.build-kit/.slices/<context>/<slice>/slice.json`.
-2. Work out the shape and call the skill:
+2. **Declare the slice in the model first.** In `lib/my_app/model.ex`, in its
+   chapter, in the board's words: a `state_change` (command, decider,
+   `produces`), a `state_view` (read model, `reads`) or an `automation`
+   (processor, `todo` — `todo :none` when the board draws no to-do list —
+   command, decider, `produces`). Module names follow the blueprint below. It
+   won't compile until the slice's modules exist: it's the spec you build to.
+3. Work out the shape and call the skill:
    - `sliceType == "TRANSLATION"` → read `description` and `notes`; default to
      `/build-automation`. In this stack translation happens **inline** inside
      the processor, never as a separate slice.
@@ -157,22 +167,28 @@ your first slice: `decide.ex`, `reader.ex`, `state_change.ex`, `state_view.ex`,
    - non-empty `processors` → `/build-automation`
    - non-empty `readmodels` or `queries` → `/build-state-view`
    - default (has `commands` / `events`) → `/build-state-change`
-3. Follow the whole skill. Don't deviate.
-4. **Verify against `slice.json`**: every command field, every event field and
+4. Follow the whole skill. Don't deviate.
+5. **Verify against `slice.json`**: every command field, every event field and
    every specification must appear in the code. If it isn't in `slice.json` it
    must not be in the code — with **one exception**, generated fields, below.
-5. `mix precommit` (compiles with `--warnings-as-errors`, formats, runs tests).
+6. **Check the model against the board.** Refresh the reference and compare:
+
+   ```
+   node .build-kit/lib/datumo-reference.cjs --include "<Slice Name>" && mix datumo.validate
+   node .build-kit/lib/check-scenarios.cjs
+   ```
+
+   (`--include`: the board doesn't have the slice as `Done` yet.) The slice
+   you're building must not appear in either output. If it does,
+   the model or the code is off the board (a name, an event, a read, a tag):
+   fix it; never add it to `pending:` or `.build-kit/pending.json`.
+7. `mix precommit` (compiles with `--warnings-as-errors`, formats, runs tests).
    Then the slice's own tests.
-6. If it passes: `git commit -m "feat: <Slice Name>"` and set status `Done`.
-7. **Regenerate the model.** Setting the status changes the board, not your
-   copy: refresh it (`npx @eventmodelers/cli fetch --context <context>`), then
-   `mix datumo.gen.model`. It declares, in `lib/my_app/model.ex`, every slice
-   the board has as `Done` whose code follows this blueprint, and lists the
-   ones it skips with why. **The slice you just built must not be among
-   them**: if it is, its code is off the blueprint (the folder isn't the
-   slice's title, a module isn't named as below, an event's `type` isn't the
-   board's title). Fix the slice; never add it to `pending:`. Then
-   `mix precommit` and `git commit -m "model: <Slice Name>"`.
+8. If it passes, two commits — the slice, then the model (the commit hook
+   keeps `lib/my_app/*.ex` out of slice commits):
+   `git commit -m "feat: <Slice Name>"` with the slice's folders, then
+   `git commit -m "model: <Slice Name>"` with `lib/my_app/model.ex`. Set the
+   status `Done`.
 
 ## Three rules `slice.json` doesn't tell you
 

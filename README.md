@@ -23,9 +23,11 @@ loop built from it, and the screens written afterwards.
 | `.build-kit/LEARNED.md` | the traps this kit has already paid for, read before every slice. `AGENTS.md` is not shipped: the CLI generates it from what the loop learns |
 | `.build-kit/lib/*.md` | the ralph loop prompts, and `AGENT.md`: a pointer to where each thing lives, since its old content is now in the prompts, `LEARNED.md` and the generated `AGENTS.md` |
 | project root | a real Phoenix app: endpoint, router, layouts, assets, supervision tree — compiles and its tests pass as installed |
-| `{:datumo, "~> 0.6"}` | the framework, from Hex: [Datumo](https://github.com/ortegacmanuel/datumo). `Decide`, `StateChange`, `StateView`, `Event`, `Command`, `Query`, `Scenario`, `Rules` |
+| `{:datumo, "~> 0.7"}` | the framework, from Hex: [Datumo](https://github.com/ortegacmanuel/datumo). `Decide`, `StateChange`, `StateView`, `Event`, `Command`, `Query`, `Scenario`, `Rules` |
 | `lib/my_app/application.ex` | starts FACT and the `TaskSupervisor`; the only framework code the app keeps |
-| `lib/my_app/model.ex` | the event model in code (`Datumo.Model`), generated from the board by `mix datumo.gen.model` after each slice; empty until the first one |
+| `lib/my_app/model.ex` | the event model in code (`Datumo.Model`): the agent declares each slice in it before building it; empty until the first one |
+| `.build-kit/lib/datumo-reference.cjs` | the board as a Datumo reference model (`.build-kit/model.json`): Datumo doesn't know eventmodelers.ai, this kit translates it. `mix datumo.validate` compares the model in code with it |
+| `.build-kit/lib/check-scenarios.cjs` | a slice's tests are its board scenarios, one `describe` each; what doesn't comply yet is in `.build-kit/pending.json` |
 | `test/my_app/rules_test.exs` | the architecture rules (`Datumo.Rules`): slice isolation, the slice contract, scenario tests are the board's, events match the board, every automation's queue exposes `pending/0`, no persistence, the model in code matches the board |
 | `config :my_app, Datumo.Rules` | the project's declared domain modules, and what doesn't comply with a rule yet |
 | `docs/screens/` | a worked example of a screen brief |
@@ -35,7 +37,7 @@ The shared skills — `connect`, `learn-eventmodelers-api`, `update-slice-status
 
 **A framework on Hex and 1,750 lines of instructions.** The framework is what
 runs; the instructions are what makes an agent produce the same shape every time.
-This kit is written for Datumo 0.6; the skills say so, and Datumo's
+This kit is written for Datumo 0.7; the skills say so, and Datumo's
 [CHANGELOG](https://github.com/ortegacmanuel/datumo/blob/main/CHANGELOG.md)
 says what each version changes in a slice.
 

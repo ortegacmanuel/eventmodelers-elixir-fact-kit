@@ -1,9 +1,9 @@
 defmodule MyApp.Model do
   @moduledoc """
-  The event model, generated from the board by `mix datumo.gen.model`.
-  Don't edit it by hand: change the board or the slice's code and
-  regenerate. Checked when it compiles (`Datumo.Model`); `mix
-  datumo.validate` compares it with the board.
+  The event model: every built slice, declared in the board's words as it is
+  built (`.build-kit/CLAUDE.md`, "Building a slice"). Checked when it compiles
+  (`Datumo.Model`); `mix datumo.validate` compares it with the board's
+  reference model (`node .build-kit/lib/datumo-reference.cjs`).
   """
   use Datumo.Model, name: "MyApp"
 end

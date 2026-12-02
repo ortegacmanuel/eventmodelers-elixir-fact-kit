@@ -39,3 +39,13 @@ jobs:
       - name: Tests and architecture rules
         working-directory: /tmp/scaffold
         run: mix test
+
+  kit-scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # The board → Datumo reference model translation and the scenario check.
+      - run: node --test test/kit-scripts.test.cjs

@@ -1,0 +1,110 @@
+// The kit's scripts against a small board on disk: node --test test/
+const { test } = require("node:test");
+const assert = require("node:assert");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { execFileSync } = require("child_process");
+
+const lib = path.join(__dirname, "..", "templates", "build-kit", "lib");
+const dep = (type, title, elementType) => ({ type, title, elementType });
+
+function board() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "kit-"));
+  const write = (folder, json) => {
+    const dir = path.join(root, ".build-kit", ".slices", "lending", folder);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "slice.json"), JSON.stringify(json));
+  };
+
+  write("lend", {
+    title: "Lend book", status: "Done", sliceType: "STATE_CHANGE", chapter: "Lending",
+    commands: [{ id: "c1", title: "LendBook" }],
+    events: [
+      { id: "e0", title: "BookAdded", dependencies: [] },
+      {
+        id: "e1", title: "BookLent", dependencies: [dep("INBOUND", "LendBook", "COMMAND")],
+        fields: [
+          { name: "bookId", idAttribute: true },
+          { name: "memberId", tag: true },
+          { name: "loanId" },
+        ],
+      },
+    ],
+    specifications: [{ title: "lends a book" }],
+  });
+  write("loans", {
+    title: "Loans", status: "Done", sliceType: "STATE_VIEW", chapter: "Lending",
+    readmodels: [{ id: "r1", title: "Loans", dependencies: [dep("INBOUND", "BookLent", "EVENT")] }],
+  });
+  // The same read model on another screen: a copy, drawn without its events.
+  write("loans_again", {
+    title: "Loans again", status: "Done", sliceType: "STATE_VIEW", chapter: "Lending",
+    readmodels: [{ id: "r1", title: "Loans", elementCopy: true, dependencies: [] }],
+  });
+  write("seed", {
+    title: "Seed", status: "Done", sliceType: "AUTOMATION", chapter: "Lending",
+    processors: [{ id: "p1", title: "Seeder", dependencies: [] }],
+    commands: [{ id: "c2", title: "SeedBooks" }],
+    events: [{ id: "e2", title: "BookAdded", dependencies: [dep("INBOUND", "SeedBooks", "COMMAND")], fields: [] }],
+  });
+  write("planned", { title: "Return book", status: "Planned", sliceType: "STATE_CHANGE", chapter: "Lending" });
+  return root;
+}
+
+const reference = (root, ...args) => {
+  execFileSync("node", [path.join(lib, "datumo-reference.cjs"), ...args], { cwd: root });
+  return JSON.parse(fs.readFileSync(path.join(root, ".build-kit", "model.json"), "utf8"));
+};
+
+test("datumo-reference writes the built slices in Datumo's format", () => {
+  const model = reference(board());
+  assert.strictEqual(model.datumo_model, 1);
+  const [chapter] = model.chapters;
+  assert.strictEqual(chapter.name, "Lending");
+  assert.deepStrictEqual(
+    chapter.slices.map((s) => s.name),
+    ["Lend book", "Loans", "Loans again", "Seed"]
+  );
+
+  const [lend, loans, again, seed] = chapter.slices;
+  assert.deepStrictEqual(lend, {
+    name: "Lend book", type: "state_change", command: { name: "LendBook" },
+    produces: [{ name: "BookLent", tags: ["book", "member"] }],
+  });
+  assert.deepStrictEqual(loans.reads, ["BookLent"]);
+  assert.deepStrictEqual(again.reads, ["BookLent"], "a copy reads what its original reads");
+  assert.strictEqual(seed.todo, false, "no to-do list drawn: todo :none");
+  assert.deepStrictEqual(seed.produces, [{ name: "BookAdded", tags: [] }]);
+});
+
+test("--include adds the slice being built", () => {
+  const model = reference(board(), "--include", "Return book");
+  assert.ok(model.chapters[0].slices.some((s) => s.name === "Return book"));
+});
+
+test("check-scenarios: one describe per board scenario, and pending only shrinks", () => {
+  const root = board();
+  fs.writeFileSync(path.join(root, "mix.exs"), "def project, do: [app: :shop]\n");
+  const dir = path.join(root, "test", "shop", "slices", "lend_book");
+  fs.mkdirSync(dir, { recursive: true });
+  const check = () => {
+    try {
+      execFileSync("node", [path.join(lib, "check-scenarios.cjs")], { cwd: root, stdio: "pipe" });
+      return "";
+    } catch (e) {
+      return e.stderr.toString();
+    }
+  };
+
+  fs.writeFileSync(path.join(dir, "decider_test.exs"), '  describe "lends a book twice" do\n');
+  const out = check();
+  assert.match(out, /describe not on the board: lends a book twice/);
+  assert.match(out, /scenario without its describe: lends a book/);
+
+  fs.writeFileSync(path.join(root, ".build-kit", "pending.json"), '{"board_scenarios": ["lend_book"]}');
+  assert.strictEqual(check(), "");
+
+  fs.writeFileSync(path.join(dir, "decider_test.exs"), '  describe "lends a book" do\n');
+  assert.match(check(), /lend_book: pending for board_scenarios, but it complies; take it out/);
+});

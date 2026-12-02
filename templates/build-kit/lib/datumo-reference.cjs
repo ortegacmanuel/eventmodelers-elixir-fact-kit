@@ -1,0 +1,181 @@
+#!/usr/bin/env node
+//
+// The board as a Datumo reference model.
+//
+// Reads every `slice.json` the eventmodelers CLI wrote under
+// `.build-kit/.slices/` and writes `.build-kit/model.json`: the board's
+// built slices in Datumo's model format (`"datumo_model": 1`, the JSON
+// `mix datumo.model` prints). `mix datumo.validate` and the
+// `:reference_model` rule compare the model in code with it.
+//
+// Datumo doesn't know eventmodelers.ai; this file is where the board's
+// notions become Datumo's:
+//
+//   * built = status `Done` (or none). `Created`, `Planned`, `Informational`
+//     slices aren't expected in the code and stay out.
+//   * STATE_CHANGE: the command, and the events its command produces (an
+//     event with the command as an INBOUND dependency). Other events in the
+//     file are a scenario's context.
+//   * STATE_VIEW: the read model and the events it reads (INBOUND events). A
+//     copy drawn without its events reads what its original reads.
+//   * AUTOMATION: the processor, its to-do list (its INBOUND read model, or
+//     `false` when none is drawn: the system starts it, `todo :none`), the
+//     command and the events it produces.
+//   * A copy (`elementCopy: true`) carries its original's `id`.
+//   * An event's tags: its fields (and subfields) with `idAttribute: true` or
+//     `tag: true`, named as Datumo.Event names them (`orderId` → `order`).
+//
+// Usage:
+//   node .build-kit/lib/datumo-reference.cjs [--include "<Slice title>"] [slices-dir] [output]
+//
+// `--include` adds a slice whatever its status: the one being built, which the
+// board doesn't have as `Done` yet. It can be given more than once.
+
+const fs = require("fs");
+const path = require("path");
+
+const args = process.argv.slice(2);
+const include = new Set();
+const positional = [];
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === "--include") include.add(args[++i]);
+  else positional.push(args[i]);
+}
+
+const slicesDir = positional[0] || ".build-kit/.slices";
+const output = positional[1] || ".build-kit/model.json";
+
+function sliceFiles(dir) {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return sliceFiles(full);
+    return entry.name === "slice.json" ? [full] : [];
+  });
+}
+
+const list = (value) => (Array.isArray(value) ? value : []);
+const byTitle = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+function inbound(element, type) {
+  if (!element) return [];
+  return list(element.dependencies)
+    .filter((d) => d.type === "INBOUND" && d.elementType === type)
+    .map((d) => d.title);
+}
+
+// `orderId` → `order`, `customerName` → `customer_name`.
+function tagName(name) {
+  return name
+    .replace(/Id$/, "")
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/([A-Z])([A-Z][a-z])/g, "$1_$2")
+    .toLowerCase();
+}
+
+function tags(event, originals) {
+  const source = event.elementCopy === true ? originals.get(event.id) || event : event;
+  if (!Array.isArray(source.fields)) return null;
+  const names = new Set();
+  for (const field of source.fields) {
+    for (const f of [field, ...list(field.subfields)]) {
+      if (f.idAttribute === true || f.tag === true) names.add(tagName(f.name));
+    }
+  }
+  return [...names].sort(byTitle);
+}
+
+function produced(json, originals) {
+  const commands = new Set(list(json.commands).map((c) => c.title));
+  return list(json.events)
+    .filter((e) => inbound(e, "COMMAND").some((c) => commands.has(c)))
+    .sort((a, b) => byTitle(a.title, b.title))
+    .map((e) => {
+      const t = tags(e, originals);
+      return t === null ? { name: e.title } : { name: e.title, tags: t };
+    });
+}
+
+const named = (element) => (element ? { name: element.title } : undefined);
+
+function slice(json, originals) {
+  const base = { name: json.title };
+
+  switch (json.sliceType) {
+    case "STATE_CHANGE":
+      return {
+        ...base,
+        type: "state_change",
+        command: named(list(json.commands)[0]),
+        produces: produced(json, originals),
+      };
+
+    case "STATE_VIEW": {
+      const readModel = list(json.readmodels)[0];
+      let reads = inbound(readModel, "EVENT");
+      if (reads.length === 0 && readModel && readModel.elementCopy === true) {
+        reads = inbound(originals.get(readModel.id), "EVENT");
+      }
+      return { ...base, type: "state_view", read_model: named(readModel), reads: reads.sort(byTitle) };
+    }
+
+    case "AUTOMATION": {
+      const processor = list(json.processors)[0];
+      const todo = inbound(processor, "READMODEL")[0];
+      return {
+        ...base,
+        type: "automation",
+        processor: named(processor),
+        todo: todo === undefined ? false : todo,
+        command: named(list(json.commands)[0]),
+        produces: produced(json, originals),
+      };
+    }
+
+    default:
+      return null;
+  }
+}
+
+const jsons = sliceFiles(slicesDir).map((f) => JSON.parse(fs.readFileSync(f, "utf8")));
+
+// Every original element (not a copy), by id: a copy carries its original's id.
+const originals = new Map();
+for (const json of jsons) {
+  for (const key of ["commands", "readmodels", "processors", "events"]) {
+    for (const element of list(json[key])) {
+      if (element.elementCopy !== true) originals.set(element.id, element);
+    }
+  }
+}
+
+const chapters = new Map();
+const seen = new Set();
+for (const json of jsons) {
+  const built = json.status == null || json.status === "Done";
+  if (!built && !include.has(json.title)) continue;
+  if (seen.has(json.title)) continue;
+  const s = slice(json, originals);
+  if (!s) continue;
+  seen.add(json.title);
+  for (const key of Object.keys(s)) {
+    if (s[key] === undefined || (Array.isArray(s[key]) && s[key].length === 0)) delete s[key];
+  }
+  const chapter = json.chapter || json.context || "";
+  if (!chapters.has(chapter)) chapters.set(chapter, []);
+  chapters.get(chapter).push(s);
+}
+
+const model = {
+  datumo_model: 1,
+  name: path.basename(path.resolve(slicesDir, "..", "..")),
+  produced_elsewhere: [],
+  chapters: [...chapters.keys()].sort(byTitle).map((name) => ({
+    name,
+    slices: chapters.get(name).sort((a, b) => byTitle(a.name, b.name)),
+  })),
+};
+
+fs.writeFileSync(output, JSON.stringify(model, null, 2) + "\n");
+const count = model.chapters.reduce((n, c) => n + c.slices.length, 0);
+console.log(`${output}: ${count} built slice(s) from ${slicesDir}`);

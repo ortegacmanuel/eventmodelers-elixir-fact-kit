@@ -13,10 +13,12 @@ config :my_app,
 # The architecture rules, run by test/my_app/rules_test.exs (Datumo.Rules).
 # The project's to decide, never the loop's: `domain:` lists the shared modules
 # that fold no events; `pending:` (per rule) what doesn't comply yet, and only
-# ever shrinks. `model:` is the event model in code, generated from the board
-# (`mix datumo.gen.model`); the `:board_model` rule compares the two.
+# ever shrinks. `model:` is the event model in code; `reference:` the board as a
+# Datumo model, written by `node .build-kit/lib/datumo-reference.cjs`. The
+# `:reference_model` rule and `mix datumo.validate` compare the two.
 config :my_app, Datumo.Rules,
   model: MyApp.Model,
+  reference: ".build-kit/model.json",
   domain: [],
   pending: []
 
