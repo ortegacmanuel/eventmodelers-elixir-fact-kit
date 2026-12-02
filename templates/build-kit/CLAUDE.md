@@ -177,7 +177,21 @@ your first slice: `decide.ex`, `reader.ex`, `state_change.ex`, `state_view.ex`,
 5. **Verify against `slice.json`**: every command field, every event field and
    every specification must appear in the code. If it isn't in `slice.json` it
    must not be in the code — with **one exception**, generated fields, below.
-6. **Check the model against the board.** Refresh the reference and compare:
+6. **The scenarios from the board.** Once the slice's command, events and read
+   model compile, write its `scenarios.ex` from the board:
+
+   ```
+   mix run .build-kit/lib/scenarios_from_board.exs "<Slice Name>" --write
+   ```
+
+   One `scenario` per specification, with the board's example values cast to
+   each field's type (the command's Ecto schema, else the board's type). Read
+   what it says on stderr: a field the struct doesn't have is a naming slip in
+   the code or on the board. A view's rows keep dates as strings; if the read
+   model returns a `Date`, fix that value by hand. Never change a value or a
+   title to make a scenario pass: a scenario that fails is the slice not doing
+   what the board says.
+7. **Check the model against the board.** Refresh the reference and compare:
 
    ```
    node .build-kit/lib/datumo-reference.cjs --include "<Slice Name>" && mix datumo.validate
@@ -188,9 +202,9 @@ your first slice: `decide.ex`, `reader.ex`, `state_change.ex`, `state_view.ex`,
    you're building must not appear in either output. If it does,
    the model or the code is off the board (a name, an event, a read, a tag):
    fix it; never add it to `pending:` or `.build-kit/pending.json`.
-7. `mix precommit` (compiles with `--warnings-as-errors`, formats, runs tests).
+8. `mix precommit` (compiles with `--warnings-as-errors`, formats, runs tests).
    Then the slice's own tests.
-8. If it passes, two commits — the slice, then the model (the commit hook
+9. If it passes, two commits — the slice, then the model (the commit hook
    keeps `lib/my_app/*.ex` out of slice commits):
    `git commit -m "feat: <Slice Name>"` with the slice's folders, then
    `git commit -m "model: <Slice Name>"` with `lib/my_app/model.ex`. Set the

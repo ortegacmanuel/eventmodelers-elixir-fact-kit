@@ -383,6 +383,11 @@ composition root and knows about everything it supervises.
 
 ## Step 7 — `scenarios.ex`
 
+**Generate it, then read it:** `mix run .build-kit/lib/scenarios_from_board.exs
+"<Slice Name>" --write` writes it from `slice.json` once the slice's modules
+compile (`.build-kit/CLAUDE.md`, step 6). What follows is what it writes, and
+what to check by hand.
+
 **File:** `lib/my_app/slices/<slice>/scenarios.ex`, linked from the model
 (`scenarios Slices.<Slice>.Scenarios` in the slice's block).
 

@@ -28,6 +28,7 @@ loop built from it, and the screens written afterwards.
 | `lib/my_app/model.ex` | the event model in code (`Datumo.Model`): the agent declares each slice in it before building it; empty until the first one |
 | `.build-kit/lib/datumo-reference.cjs` | the board as a Datumo reference model (`.build-kit/model.json`): Datumo doesn't know eventmodelers.ai, this kit translates it. `mix datumo.validate` compares the model in code with it |
 | `.build-kit/lib/check-scenarios.cjs` | for slices whose scenarios are still tests (built before 0.7.1): their tests are their board scenarios, one `describe` each; what doesn't comply yet is in `.build-kit/pending.json` |
+| `.build-kit/lib/scenarios_from_board.exs` | a slice's board scenarios as its `scenarios.ex` (`mix run … "<Slice>" --write`): example values cast to each field's type, modules from the model |
 | `test/my_app/model_test.exs` | every slice's scenarios (`scenarios.ex`, `Datumo.Model.Scenarios`) as tests (`Datumo.Model.Test`) |
 | `test/my_app/rules_test.exs` | the architecture rules (`Datumo.Rules`): slice isolation, the slice contract, scenario tests are the board's, events match the board, every automation's queue exposes `pending/0`, no persistence, the model in code matches the board |
 | `config :my_app, Datumo.Rules` | the project's declared domain modules, and what doesn't comply with a rule yet |

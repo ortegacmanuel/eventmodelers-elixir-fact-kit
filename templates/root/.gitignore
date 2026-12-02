@@ -47,6 +47,7 @@ npm-debug.log
 !.build-kit/lib/check-commit-scope.cjs
 !.build-kit/lib/datumo-reference.cjs
 !.build-kit/lib/check-scenarios.cjs
+!.build-kit/lib/scenarios_from_board.exs
 !.build-kit/pending.json
 
 
