@@ -11,9 +11,10 @@
 #
 # The board's example values are strings. Each is cast to its type: a command
 # field (and an event field the command carries) by the command's Ecto schema,
-# anything else by the board's field type. A view's rows keep dates as the
-# board writes them, strings: what a read model returns isn't typed anywhere,
-# so a scenario that fails on a date's type is fixed by hand.
+# anything else by the board's field type. A date only the board types (an
+# event's own, a view's row) stays the string the board writes: the store keeps
+# an event's dates as strings, and what a read model returns isn't typed
+# anywhere. A scenario that fails on a date's type is fixed by hand.
 #
 # Without `--write` it prints the file. Anything it can't place (a field the
 # struct doesn't have, an event no slice produces) is said on stderr.
@@ -90,7 +91,48 @@ defmodule ScenariosFromBoard do
   ## The board
 
   defp slice_jsons do
-    Path.wildcard("#{@slices_dir}/**/slice.json") |> Enum.map(&(&1 |> File.read!() |> Jason.decode!()))
+    jsons = Path.wildcard("#{@slices_dir}/**/slice.json") |> Enum.map(&(&1 |> File.read!() |> Jason.decode!()))
+    names = element_names(jsons)
+    Enum.map(jsons, &named_specs(&1, names))
+  end
+
+  @element_types %{"commands" => "COMMAND", "events" => "EVENT", "readmodels" => "READMODEL"}
+
+  # A scenario's element can come with its id but no title or type: the
+  # element it names, by id, gives them.
+  # A copy names its original too (`linkedId`): a scenario may name either.
+  defp element_names(jsons) do
+    for json <- jsons,
+        {key, type} <- @element_types,
+        element <- json[key] || [],
+        (element["title"] || "") != "",
+        id <- Enum.reject([element["id"], element["linkedId"]], &is_nil/1),
+        into: %{},
+        do: {id, {element["title"], type}}
+  end
+
+  defp named_specs(json, names) do
+    specs =
+      for spec <- json["specifications"] || [] do
+        Enum.reduce(~w(given when then), spec, fn key, spec ->
+          Map.update(spec, key, [], fn elements -> Enum.map(elements || [], &named(&1, names)) end)
+        end)
+      end
+
+    Map.put(json, "specifications", specs)
+  end
+
+  defp named(%{"title" => title} = element, _names) when title not in [nil, ""], do: element
+
+  defp named(element, names) do
+    case names[element["id"]] do
+      {title, type} ->
+        element
+        |> Map.put("title", title)
+        |> Map.put("type", if(element["type"] in [nil, ""], do: type, else: element["type"]))
+
+      nil -> element
+    end
   end
 
   # Every element's field definitions, by element id and by title. A copy
@@ -356,10 +398,14 @@ defmodule ScenariosFromBoard do
 
   defp do_value(example, def, ecto, use) do
 
+    # A date only the board types stays a string in an event (the store keeps
+    # it so) and in a view's row.
+    as_string? = use == :row or (use == :pattern and ecto == nil)
+
     case ecto || board_type(def) do
-      :date -> if use == :row, do: inspect(example), else: sigil("D", example, &Date.from_iso8601/1)
-      t when t in [:utc_datetime, :utc_datetime_usec] -> sigil("U", example, &DateTime.from_iso8601/1)
-      t when t in [:naive_datetime, :naive_datetime_usec] -> sigil("N", example, &NaiveDateTime.from_iso8601/1)
+      :date -> if as_string?, do: inspect(example), else: sigil("D", example, &Date.from_iso8601/1)
+      t when t in [:utc_datetime, :utc_datetime_usec] -> if as_string?, do: inspect(example), else: sigil("U", example, &DateTime.from_iso8601/1)
+      t when t in [:naive_datetime, :naive_datetime_usec] -> if as_string?, do: inspect(example), else: sigil("N", example, &NaiveDateTime.from_iso8601/1)
       :integer -> number(example, &Integer.parse/1)
       :float -> number(example, &Float.parse/1)
       :boolean -> if example in ~w(true false), do: example, else: inspect(example)

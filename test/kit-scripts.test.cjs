@@ -100,6 +100,27 @@ test("datumo-reference writes the built slices in Datumo's format", () => {
   assert.deepStrictEqual(seed.produces, [{ name: "BookAdded", tags: [] }]);
 });
 
+test("a scenario's element with only an id takes its title from that element, or a copy's original", () => {
+  const root = board();
+  const file = path.join(root, ".build-kit", ".slices", "lending", "lend", "slice.json");
+  const json = JSON.parse(fs.readFileSync(file, "utf8"));
+  // The board writes a scenario's steps as {id, fields}; BookAdded is named by
+  // the original a copy here links to.
+  json.events[0] = { id: "e0-copy", title: "BookAdded", elementCopy: true, linkedId: "e0-original", dependencies: [] };
+  json.specifications.push({
+    title: "named by id",
+    given: [{ id: "e0-original", title: "", type: "", fields: [] }],
+    when: [{ id: "c1", title: "", type: "", fields: [] }],
+    then: [{ id: "e1", title: "", type: "", fields: [] }],
+  });
+  fs.writeFileSync(file, JSON.stringify(json));
+
+  const lend = reference(root).chapters[0].slices.find((s) => s.name === "Lend book");
+  assert.deepStrictEqual(lend.scenarios.find((s) => s.name === "named by id"), {
+    name: "named by id", given: ["BookAdded"], when: "LendBook", then: ["BookLent"],
+  });
+});
+
 test("--include adds the slice being built", () => {
   const model = reference(board(), "--include", "Return book");
   assert.ok(model.chapters[0].slices.some((s) => s.name === "Return book"));

@@ -27,7 +27,9 @@
 //   * A slice's scenarios (`specifications`): the events `given`, the command
 //     it decides (`when`, not for a view), the events `then` produces or the
 //     `error` (the atom a SPEC_ERROR's description starts with). Datumo compares them with the
-//     slice's `scenarios` in code, once the slice has them there.
+//     slice's `scenarios` in code, once the slice has them there. An element
+//     of a scenario with an id but no title takes the title (and type) of the
+//     element with that id.
 //
 // Usage:
 //   node .build-kit/lib/datumo-reference.cjs [--include "<Slice title>"] [slices-dir] [output]
@@ -174,6 +176,32 @@ for (const json of jsons) {
   for (const key of ["commands", "readmodels", "processors", "events"]) {
     for (const element of list(json[key])) {
       if (element.elementCopy !== true) originals.set(element.id, element);
+    }
+  }
+}
+
+// A scenario's element can come with its id but no title or type: the
+// element it names, by id, gives them.
+const names = new Map();
+for (const json of jsons) {
+  for (const [key, type] of [["commands", "COMMAND"], ["events", "EVENT"], ["readmodels", "READMODEL"]]) {
+    for (const element of list(json[key])) {
+      if (!element.title) continue;
+      // A copy names its original too (`linkedId`): a scenario may name either.
+      for (const id of [element.id, element.linkedId]) if (id) names.set(id, { title: element.title, type });
+    }
+  }
+}
+for (const json of jsons) {
+  for (const spec of list(json.specifications)) {
+    for (const key of ["given", "when", "then"]) {
+      for (const element of list(spec[key])) {
+        const name = !element.title && names.get(element.id);
+        if (name) {
+          element.title = name.title;
+          if (!element.type) element.type = name.type;
+        }
+      }
     }
   }
 }
