@@ -293,15 +293,22 @@ defmodule ScenariosFromBoard do
 
     read_model = Enum.find(spec["then"] || [], &(&1["type"] == "READMODEL")) || %{}
     rm_defs = defs(ctx, read_model)
-    # Any field drawn as a List makes the view a list of rows (a view that also
-    # draws its query's args, `today`, draws them Single).
-    list? = Enum.any?(Map.values(rm_defs), &(&1["cardinality"] == "List"))
+    # A list of rows: a read model drawn as a list element (a to-do list), or
+    # one the board gives several rows of. A field drawn as a List is a list
+    # inside the one row.
+    list? = list_element?(read_model, ctx) or length(spec["examples"] || []) > 1
+
+    # A list's rows may be drawn as the subfields of its one List field.
+    row_defs =
+      if list?,
+        do: Map.merge(for({_, d} <- rm_defs, d["cardinality"] == "List", s <- d["subfields"] || [], into: %{}, do: {s["name"], s}), rm_defs),
+        else: rm_defs
 
     rows =
       for example <- spec["examples"] || [],
-          row = Map.take(example, Map.keys(rm_defs)),
+          row = Map.take(example, Map.keys(row_defs)),
           row != %{},
-          do: "%{" <> Enum.map_join(Enum.sort(row), ", ", fn {k, v} -> "#{key(k)}: #{value(v, rm_defs[k], nil, :row)}" end) <> "}"
+          do: "%{" <> Enum.map_join(Enum.sort(row), ", ", fn {k, v} -> "#{key(k)}: #{value(v, row_defs[k], nil, :row)}" end) <> "}"
 
     single =
       case present(read_model) do
@@ -324,6 +331,12 @@ defmodule ScenariosFromBoard do
         do: warn(ctx, "#{spec["title"]}: the board has no rows to expect"),
         else: ctx
     {"read #{args}\nexpect #{expect}", ctx}
+  end
+
+  defp list_element?(read_model, ctx) do
+    Enum.any?(ctx.jsons, fn json ->
+      Enum.any?(json["readmodels"] || [], &(&1["id"] == read_model["id"] and &1["listElement"] == true))
+    end)
   end
 
   # The board draws no QUERY: the args are what the read model's `query/1`
@@ -388,12 +401,16 @@ defmodule ScenariosFromBoard do
   # `use`: :input (a command or read args), :pattern (an event in `given` or
   # `expect`), :data (a FACT map's data), :row (a view's row).
   # A view row's example is JSON already: a number or a boolean stays one.
+  # A whole number in a field drawn as a Double is a float.
   defp value(example, _def, _ecto, :row) when is_float(example) and example == 0, do: "+0.0"
+
+  defp value(example, %{"type" => "Double"} = def, ecto, :row) when is_integer(example),
+    do: value(example / 1, def, ecto, :row)
 
   defp value(example, _def, _ecto, :row) when not is_binary(example),
     do: inspect(example, limit: :infinity, printable_limit: :infinity)
 
-  defp value(example, def, ecto, :row), do: do_value(to_string(example), def && Map.put(def, "cardinality", "Single"), ecto, :row)
+  defp value(example, def, ecto, :row), do: do_value(example, def, ecto, :row)
   defp value(example, def, ecto, use), do: do_value(to_string(example), def, ecto, use)
 
   defp do_value(example, def, ecto, use) do
@@ -410,7 +427,9 @@ defmodule ScenariosFromBoard do
       :float -> number(example, &Float.parse/1)
       :boolean -> if example in ~w(true false), do: example, else: inspect(example)
       :decimal -> if use in [:input, :data], do: ~s|Decimal.new(#{inspect(example)})|, else: "_"
-      t when t in [:map, :json] or (is_tuple(t) and elem(t, 0) == :array) -> json(example)
+      {:array, _} -> list(example)
+      :list -> list(example)
+      t when t in [:map, :json] -> json(example)
       _ -> inspect(example)
     end
   end
@@ -424,7 +443,7 @@ defmodule ScenariosFromBoard do
       {"Double", "Single"} -> :float
       {"Boolean", "Single"} -> :boolean
       {"Date", "Single"} -> :date
-      {_, "List"} -> :json
+      {_, "List"} -> :list
       _ -> :string
     end
   end
@@ -442,6 +461,20 @@ defmodule ScenariosFromBoard do
       {n, ""} when n == 0 and is_float(n) -> "+0.0"
       {n, ""} -> inspect(n)
       _ -> inspect(example)
+    end
+  end
+
+  # A list's example is JSON, or the values separated by commas; a blank one
+  # (a view's row where the board leaves the cell empty) is `nil`.
+  defp list(""), do: "nil"
+
+  defp list(example) do
+    case Jason.decode(example) do
+      {:ok, term} when is_list(term) or is_map(term) ->
+        inspect(term, limit: :infinity, printable_limit: :infinity)
+
+      _ ->
+        example |> String.split(",", trim: true) |> Enum.map(&String.trim/1) |> inspect(limit: :infinity, printable_limit: :infinity)
     end
   end
 
