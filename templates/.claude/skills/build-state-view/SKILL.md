@@ -5,7 +5,7 @@ description: Implements a read slice (a read model folded from events, no tables
 
 # Build a read slice
 
-Written for **Datumo 0.4** (`{:datumo, "~> 0.4"}`). The framework's source is in
+Written for **Datumo 0.6** (`{:datumo, "~> 0.6"}`). The framework's source is in
 `deps/datumo/lib/datumo/`; its docs at https://hexdocs.pm/datumo.
 
 > First, read the slice definition from `.slices/{Context}/{slicename}/slice.json` before doing anything else

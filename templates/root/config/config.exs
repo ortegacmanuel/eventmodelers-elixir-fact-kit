@@ -13,8 +13,10 @@ config :my_app,
 # The architecture rules, run by test/my_app/rules_test.exs (Datumo.Rules).
 # The project's to decide, never the loop's: `domain:` lists the shared modules
 # that fold no events; `pending:` (per rule) what doesn't comply yet, and only
-# ever shrinks.
+# ever shrinks. `model:` is the event model in code, generated from the board
+# (`mix datumo.gen.model`); the `:board_model` rule compares the two.
 config :my_app, Datumo.Rules,
+  model: MyApp.Model,
   domain: [],
   pending: []
 

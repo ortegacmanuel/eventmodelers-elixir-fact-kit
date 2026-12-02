@@ -5,10 +5,10 @@ lets an agent implement a slice without anyone having to review where each file
 goes or what each thing is called.
 
 Domain events live in `lib/my_app/slices/<slice>/`, one per file. The framework
-is [Datumo](https://hexdocs.pm/datumo) (`{:datumo, "~> 0.4"}`; this blueprint is
-written for 0.4). Its source is in `deps/datumo/lib/datumo/` — read it before
+is [Datumo](https://hexdocs.pm/datumo) (`{:datumo, "~> 0.6"}`; this blueprint is
+written for 0.6). Its source is in `deps/datumo/lib/datumo/` — read it before
 your first slice: `decide.ex`, `reader.ex`, `state_change.ex`, `state_view.ex`,
-`event.ex`, `command.ex`, `scenario.ex`.
+`event.ex`, `command.ex`, `scenario.ex`, `model.ex`.
 
 ## File constraints
 
@@ -20,6 +20,8 @@ your first slice: `decide.ex`, `reader.ex`, `state_change.ex`, `state_view.ex`,
   a slice to `pending:`, a module to `domain:` or a rule to `off:` to get past a
   failing rule: fix the slice. Taking an entry *out* of `pending:` once the
   slice complies is expected (the rule fails until you do).
+- **`lib/my_app/model.ex` is generated** (`mix datumo.gen.model`, step 7
+  below): never edit it by hand.
 - **Don't touch `deps/datumo/` (the framework), `lib/my_app/application.ex`**
   or `lib/my_app_web/` unless asked. This kit doesn't build screens — see below.
 
@@ -45,6 +47,15 @@ your first slice: `decide.ex`, `reader.ex`, `state_change.ex`, `state_view.ex`,
 - **Never nest modules in one file**: it causes cyclic dependency errors.
 
 ## Architecture rules
+
+- **The event model is code.** `lib/my_app/model.ex` (`use Datumo.Model`)
+  declares every built slice in the board's words: a `state_change` with its
+  command, decider and events, a `state_view` with its read model and the
+  events it reads, an `automation` with its processor and to-do list. It's
+  checked when it compiles (a decider that isn't a `Datumo.StateChange`, an
+  event a view reads that no slice produces…), and the `:board_model` rule
+  compares it with the board. It's generated from the board and the code
+  (step 7 of "Building a slice"), which is why the names below matter.
 
 - **A slice's pure module is named for its role.** A write slice has a
   `Decider` (`decider.ex`): it decides whether a command becomes events. A read
@@ -153,6 +164,15 @@ your first slice: `decide.ex`, `reader.ex`, `state_change.ex`, `state_view.ex`,
 5. `mix precommit` (compiles with `--warnings-as-errors`, formats, runs tests).
    Then the slice's own tests.
 6. If it passes: `git commit -m "feat: <Slice Name>"` and set status `Done`.
+7. **Regenerate the model.** Setting the status changes the board, not your
+   copy: refresh it (`npx @eventmodelers/cli fetch --context <context>`), then
+   `mix datumo.gen.model`. It declares, in `lib/my_app/model.ex`, every slice
+   the board has as `Done` whose code follows this blueprint, and lists the
+   ones it skips with why. **The slice you just built must not be among
+   them**: if it is, its code is off the blueprint (the folder isn't the
+   slice's title, a module isn't named as below, an event's `type` isn't the
+   board's title). Fix the slice; never add it to `pending:`. Then
+   `mix precommit` and `git commit -m "model: <Slice Name>"`.
 
 ## Three rules `slice.json` doesn't tell you
 
