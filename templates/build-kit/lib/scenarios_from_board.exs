@@ -319,6 +319,7 @@ defmodule ScenariosFromBoard do
     expect =
       cond do
         spec["expectEmptyList"] -> "[]"
+        list? and rows == [] and single != nil -> "[#{single}]"
         list? and rows == [] -> ":no_rows_on_the_board"
         list? -> "[#{Enum.join(rows, ", ")}]"
         rows != [] -> hd(rows)
