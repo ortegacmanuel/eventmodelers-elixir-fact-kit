@@ -229,46 +229,43 @@ text and rendering decisions belong to the screen, not the model.
 
 ---
 
-## Step 4 — `read_model_test.exs`
+## Step 4 — `scenarios.ex`
 
-**File:** `test/my_app/slices/<slice>/read_model_test.exs`
+**File:** `lib/my_app/slices/<slice>/scenarios.ex`, linked from the model
+(`scenarios Slices.<Slice>.Scenarios` in the slice's block).
 
 ```elixir
-defmodule MyApp.Slices.<Slice>.CoreTest do
-  use ExUnit.Case, async: true
+defmodule MyApp.Slices.<Slice>.Scenarios do
+  use Datumo.Model.Scenarios, slice: "<Slice Name>"
 
-  import Datumo.Scenario
-
-  alias MyApp.Slices.<Slice>.ReadModel
   alias MyApp.Slices.<OtherSlice>.<EventA>
 
-  describe "<the specification's literal title>" do
-    test "<what it pins down>" do
-      given([%<EventA>{<entity>_id: "<example>", field: "value"}])
-      |> read(ReadModel, "<example>")
-      |> expect(%{field: "value"})
-    end
+  scenario "<the specification's literal title>" do
+    given [%<EventA>{<entity>_id: "<example>", field: "value"}]
+    read "<example>"
+    expect %{field: "value"}
   end
 end
 ```
 
-- **One `describe` per specification in `slice.json`, with its literal title,
-  and nothing else.** No test outside a `describe`: not the empty state, not
-  the order of arrival, not an event the view ignores. If a case matters, it
-  goes on the board first. The `:board_scenarios` rule (`Datumo.Rules`) checks the titles against
-  `slice.json`.
-- **`given`, `read`, `expect` — and nothing else.** No helper functions in the
-  test; every event written out. `read/3` runs the same code as
+- **One `scenario` per specification in `slice.json`, with its literal title,
+  and nothing else**: not the empty state, not the order of arrival, not an
+  event the view ignores. If a case matters, it goes on the board first. `mix
+  datumo.validate` compares each scenario's title and `given` with the board's.
+- **`given`, `read`, `expect` — and nothing else**, written literally; `read`
+  takes the read model's args (`nil` when it takes none). The scenarios run as
+  tests through `test/my_app/model_test.exs`: `read` runs the same code as
   `Datumo.StateView.read/3` — `query/1`, `next_query/1`, the fold and
   `project/2` — over the `given`, stored with the production tags. A query that
   doesn't select an event the scenario needs fails it, and the failure lists the
-  `given` events nothing read. No store, no `Context`.
+  `given` events nothing read.
 - **The `given` events are the event structs** of the slices that write them
-  (only `lib/` is held to slice isolation). An event with no struct in the app
-  goes in as `%{type: "<Event>", data: %{...}, tags: ["<entity>:<id>"]}`.
-- **The data comes from the scenario**: the `given` are the events, and the
-  scenario's `then` is the pattern `expect/2` matches (a map names only the keys
-  the scenario pins down).
+  (`scenarios.ex` is outside slice isolation). An event with no struct in the
+  app goes in as `%{type: "<Event>", data: %{...}, tags: ["<entity>:<id>"]}`,
+  its type in the model's `produced_elsewhere`.
+- **The data comes from the scenario**, cast to each field's type: the `given`
+  are the events, and the scenario's `then` is the pattern `expect` matches (a
+  map names only the keys the scenario pins down).
 - **Never compare `Map.keys/1` against a list.** The order **isn't guaranteed**
   and the assertion fails intermittently — it passes locally and breaks the gate
   later. To pin down a row's keys:
@@ -295,7 +292,7 @@ mix test test/my_app/slices/<slice>/
 - [ ] Every field in `readmodels[].fields[]` exists in the state or in `shape/1`.
 - [ ] `query/1` names **every** event type that appears in the `mapping:` values.
 - [ ] The `derived:` fields are computed, not stored.
-- [ ] Every `specifications[]` has its `describe`.
+- [ ] Every `specifications[]` has its `scenario` in `scenarios.ex`, and the model links it.
 - [ ] Reads go through `Datumo.Reader.read/2`, not `Fact.read/2`.
 - [ ] If the slice has `screens`, you have **not** written an interface: you have
       written the **screen brief** at `docs/screens/<slice>.md`, as

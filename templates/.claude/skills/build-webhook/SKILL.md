@@ -186,8 +186,9 @@ And the secret comes from `config/runtime.exs`, never from code.
 
 Two, and neither touches the network:
 
-**`test/my_app/slices/<slice>/decider_test.exs`** — the board's specifications
-against the pure `Decider`, as in any write slice.
+**`lib/my_app/slices/<slice>/scenarios.ex`** — the board's specifications
+against the pure `Decider`, as in any write slice (`build-state-change`,
+step 7).
 
 **`test/my_app_web/controllers/<slice>_webhook_controller_test.exs`** — with
 `ConnCase`, pinning down what's specific to a webhook:

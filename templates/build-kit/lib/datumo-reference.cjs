@@ -24,6 +24,10 @@
 //   * A copy (`elementCopy: true`) carries its original's `id`.
 //   * An event's tags: its fields (and subfields) with `idAttribute: true` or
 //     `tag: true`, named as Datumo.Event names them (`orderId` → `order`).
+//   * A slice's scenarios (`specifications`): the events `given`, the command
+//     it decides (`when`, not for a view), the events `then` produces or the
+//     `error` (a SPEC_ERROR's description). Datumo compares them with the
+//     slice's `scenarios` in code, once the slice has them there.
 //
 // Usage:
 //   node .build-kit/lib/datumo-reference.cjs [--include "<Slice title>"] [slices-dir] [output]
@@ -98,6 +102,29 @@ function produced(json, originals) {
 
 const named = (element) => (element ? { name: element.title } : undefined);
 
+const titles = (elements, type) =>
+  list(elements)
+    .filter((e) => e.type === type)
+    .map((e) => e.title);
+
+function scenarios(json) {
+  const view = json.sliceType === "STATE_VIEW";
+  return list(json.specifications).map((spec) => {
+    const s = { name: spec.title, given: titles(spec.given, "EVENT") };
+    if (view) return s;
+    const command = titles(spec.when, "COMMAND")[0];
+    if (command !== undefined) s.when = command;
+    const error = list(spec.then).find((t) => t.type === "SPEC_ERROR");
+    if (error) {
+      const reason = (error.description || "").trim();
+      if (reason) s.error = reason;
+    } else {
+      s.then = titles(spec.then, "EVENT");
+    }
+    return s;
+  });
+}
+
 function slice(json, originals) {
   const base = { name: json.title };
 
@@ -158,6 +185,7 @@ for (const json of jsons) {
   const s = slice(json, originals);
   if (!s) continue;
   seen.add(json.title);
+  s.scenarios = scenarios(json);
   for (const key of Object.keys(s)) {
     if (s[key] === undefined || (Array.isArray(s[key]) && s[key].length === 0)) delete s[key];
   }

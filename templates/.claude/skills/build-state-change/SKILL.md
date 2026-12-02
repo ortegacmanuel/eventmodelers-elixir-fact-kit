@@ -381,88 +381,68 @@ under `lib/<app>/` may name a module from `lib/<app>_web/`. The one legitimate
 exception is `application.ex`, which starts the Endpoint because it is the
 composition root and knows about everything it supervises.
 
-## Step 7 — `decider_test.exs`
+## Step 7 — `scenarios.ex`
 
-**File:** `test/my_app/slices/<slice>/decider_test.exs`
+**File:** `lib/my_app/slices/<slice>/scenarios.ex`, linked from the model
+(`scenarios Slices.<Slice>.Scenarios` in the slice's block).
 
-**One `describe` per specification in `slice.json`, with its literal title, and
-nothing else.** No test outside a `describe`: not the command's shape, not the
-tags, not an extra case the board doesn't have. If a case matters, it goes on
-the board first. The `:board_scenarios` rule (`Datumo.Rules`) checks the titles against
-`slice.json`.
+**One `scenario` per specification in `slice.json`, with its literal title, and
+nothing else**: not the command's shape, not the tags, not an extra case the
+board doesn't have. If a case matters, it goes on the board first. `mix
+datumo.validate` compares each scenario's title, `given`, command, `then` and
+error with the board's.
 
 ```elixir
-defmodule MyApp.Slices.<Slice>.CoreTest do
-  use ExUnit.Case, async: true
+defmodule MyApp.Slices.<Slice>.Scenarios do
+  use Datumo.Model.Scenarios, slice: "<Slice Name>"
 
-  import Datumo.Scenario
-
-  alias MyApp.Slices.<Slice>.{<Command>, <Event>, Decider}
+  alias MyApp.Slices.<Slice>.{<Command>, <Event>}
   alias MyApp.Slices.<OtherSlice>.<GivenEvent>
 
-  describe "<the specification's literal title>" do
-    test "<what it pins down>" do
-      given([%<GivenEvent>{<entity>_id: "<example>", field: "<example>"}])
-      |> decide(Decider, %<Command>{<entity>_id: "<example>", field: "<example>"})
-      |> expect({:ok, [%<Event>{<entity>_id: "<example>", field: "<example>"}]})
-    end
+  scenario "<the specification's literal title>" do
+    given [%<GivenEvent>{<entity>_id: "<example>", field: "<example>"}]
+    decide %<Command>{<entity>_id: "<example>", field: "<example>"}
+    expect {:ok, [%<Event>{<entity>_id: "<example>", field: "<example>"}]}
   end
 
-  describe "<a SPEC_ERROR specification's literal title>" do
-    test "<what it pins down>" do
-      given([])
-      |> decide(Decider, %<Command>{<entity>_id: "<example>"})
-      |> expect({:error, :<reason>})
-    end
+  scenario "<a SPEC_ERROR specification's literal title>" do
+    decide %<Command>{<entity>_id: "<example>"}
+    expect {:error, :<reason>}
   end
 end
 ```
 
-**`given`, `decide`, `expect` — and nothing else.** No helper functions in the
-test (`cmd()`, `given_event()`, a private fold): each scenario reads like the
-board's, with the command and every event written out. Module attributes for an
-id repeated across scenarios are fine.
+**`given`, `decide`, `expect` — and nothing else**, each written literally: the
+model reads them to know which events a scenario names. No helper functions, no
+module attributes in their place. `given` is left out when it's empty.
 
-Why the scenario goes through `Datumo.Scenario` instead of folding the `given` by
-hand: in production the decision only sees what `query/1` reads. `decide/3`
-stores the `given` the way `Datumo.Decide` appends — through
-`Datumo.Event.to_event/1`, so with the production tags — and runs the production
-read-and-fold loop over it, `query/1` and `next_query/1` included. A query that
-forgets a type, asks for the wrong tag or misses a follow-up fails the scenario
-that needs it, and the failure lists the `given` events nothing read.
+They run as tests through `test/my_app/model_test.exs` (`use Datumo.Model.Test`),
+and through `Datumo.Scenario`: in production the decision only sees what
+`query/1` reads, so the scenario stores the `given` the way `Datumo.Decide`
+appends — through `Datumo.Event.to_event/1`, with the production tags — and runs
+the production read-and-fold loop over it, `query/1` and `next_query/1`
+included. A query that forgets a type, asks for the wrong tag or misses a
+follow-up fails the scenario that needs it, and the failure lists the `given`
+events nothing read.
 
 Rules:
 
-- **The `Decider` through `Datumo.Scenario` only.** No store, no `Context`, no
-  `ConnCase`, and never `Decider.execute/2` on a hand-folded state.
 - **The data comes from `specifications[].given/when/then[].fields[].example`**,
-  literally. Don't invent values: the board's are usually measured.
-- **The `given` events are the event structs** of the slices that write them.
-  A test may alias them; only `lib/` is held to slice isolation. An event with
-  no struct in the app — still in the store but written by nothing any more,
-  or from outside — goes in as the shape FACT appends:
-  `%{type: "<Event>", data: %{...}, tags: ["<entity>:<id>"]}`, with `id:` when
-  the fold keys on the event id.
-- `expect/2` takes a pattern: a struct or map names only the keys the scenario
+  literally, cast to the field's type (a `Date` field's `"2026-11-17"` is
+  `~D[2026-11-17]`). Don't invent values: the board's are usually measured.
+- **The `given` events are the event structs** of the slices that write them
+  (`scenarios.ex` is outside slice isolation; the model checks every `given`
+  event is produced by some slice). An event with no struct in the app — still
+  in the store but written by nothing any more, or from outside — goes in as
+  the shape FACT appends: `%{type: "<Event>", data: %{...}, tags:
+  ["<entity>:<id>"]}`, with `id:` when the fold keys on the event id; its type
+  must be in the model's `produced_elsewhere`.
+- `expect` takes a pattern: a struct or map names only the keys the scenario
   pins down; a list must have exactly the elements the scenario has.
-- A `SPEC_ERROR` scenario is a domain rule: `|> expect({:error, :<reason>})`.
-- The tags are pinned down by the `:event_spec` rule (`Datumo.Rules`) against the board; no
+- A `SPEC_ERROR` scenario is a domain rule: `expect {:error, :<reason>}`, the
+  reason being the `SPEC_ERROR`'s description.
+- The tags are pinned down by `mix datumo.validate` against the board; no
   per-slice test of `Datumo.Event.to_event/1` is needed.
-- **Never compare `Map.keys/1` against a list** — the order isn't guaranteed and
-  the assertion fails intermittently. Use `MapSet`.
-- **A fixture must never invent the shape of its own input.** Board examples are
-  the input here, so following the rule above already satisfies this. But the
-  moment a test feeds something that exists outside the repo — a data file, an
-  API response, a deployed artefact — the fixture has to be derived from it and
-  guarded against drift, or the test only proves the code agrees with itself.
-  `/build-automation`, step 2, has the guard.
-
-### If a test fails, suspect the test
-
-The board's examples are usually measured against real systems. Before changing
-the code, check the assertion says what the scenario says.
-
----
 
 ## Step 8 — Quality gate
 
@@ -488,7 +468,7 @@ Never commit with warnings.
 - [ ] The event is `@derive {Datumo.Event, type:, tags:}` + `defstruct`; `type:`
       is the board's title; every `idAttribute: true` / `tag: true` field or
       subfield is in `tags:`, and nothing else.
-- [ ] Every `specifications[]` has its `describe` in the test.
+- [ ] Every `specifications[]` has its `scenario` in `scenarios.ex`, and the model links it.
 - [ ] `Decider` has no side effects: no `utc_now`, no `Ecto.UUID`, no `Req`, no `Fact`.
 - [ ] `Decider` holds no shape checks: only the board's domain rules, one atom
       per `SPEC_ERROR`, no defensive fallbacks.

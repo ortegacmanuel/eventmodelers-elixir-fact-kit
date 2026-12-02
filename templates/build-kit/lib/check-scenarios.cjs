@@ -6,7 +6,9 @@
 // (`test/<app>/slices/<folder>`, the folder being the slice's title as the
 // blueprint names it) has one `describe` per scenario, titled the same, in
 // `decider_test.exs` or `read_model_test.exs`, and nothing else. A test file
-// tagged `@moduletag :extra` is outside the check.
+// tagged `@moduletag :extra` is outside the check. A slice whose scenarios
+// are in the model (`lib/<app>/slices/<folder>/scenarios.ex`) is Datumo's to
+// check (`:reference_model` compares them with the board); it's skipped here.
 //
 // What doesn't comply yet is listed in `.build-kit/pending.json` under
 // "board_scenarios" (slice folders). The list only shrinks: an entry that
@@ -84,6 +86,7 @@ for (const file of sliceFiles(slicesDir)) {
   const name = folder(slice.title);
   const dir = `test/${app}/slices/${name}`;
   if (!fs.existsSync(dir)) continue;
+  if (fs.existsSync(`lib/${app}/slices/${name}/scenarios.ex`)) continue;
 
   const found = offences(dir, slice.specifications.map((s) => s.title));
   if (found.length === 0) continue;

@@ -31,11 +31,27 @@ function board() {
         ],
       },
     ],
-    specifications: [{ title: "lends a book" }],
+    specifications: [
+      {
+        title: "lends a book",
+        given: [{ type: "EVENT", title: "BookAdded" }],
+        when: [{ type: "COMMAND", title: "LendBook" }],
+        then: [{ type: "EVENT", title: "BookLent" }],
+      },
+      {
+        title: "an unknown book isn't lent",
+        given: [],
+        when: [{ type: "COMMAND", title: "LendBook" }],
+        then: [{ type: "SPEC_ERROR", title: "an unknown book isn't lent", description: " book_not_found " }],
+      },
+    ],
   });
   write("loans", {
     title: "Loans", status: "Done", sliceType: "STATE_VIEW", chapter: "Lending",
     readmodels: [{ id: "r1", title: "Loans", dependencies: [dep("INBOUND", "BookLent", "EVENT")] }],
+    specifications: [
+      { title: "a lent book is listed", given: [{ type: "EVENT", title: "BookLent" }], when: [], then: [{ type: "READMODEL", title: "Loans" }] },
+    ],
   });
   // The same read model on another screen: a copy, drawn without its events.
   write("loans_again", {
@@ -71,7 +87,13 @@ test("datumo-reference writes the built slices in Datumo's format", () => {
   assert.deepStrictEqual(lend, {
     name: "Lend book", type: "state_change", command: { name: "LendBook" },
     produces: [{ name: "BookLent", tags: ["book", "member"] }],
+    scenarios: [
+      { name: "lends a book", given: ["BookAdded"], when: "LendBook", then: ["BookLent"] },
+      { name: "an unknown book isn't lent", given: [], when: "LendBook", error: "book_not_found" },
+    ],
   });
+  assert.deepStrictEqual(loans.scenarios, [{ name: "a lent book is listed", given: ["BookLent"] }]);
+  assert.strictEqual(again.scenarios, undefined, "no scenarios on the board, none in the reference");
   assert.deepStrictEqual(loans.reads, ["BookLent"]);
   assert.deepStrictEqual(again.reads, ["BookLent"], "a copy reads what its original reads");
   assert.strictEqual(seed.todo, false, "no to-do list drawn: todo :none");
@@ -105,6 +127,18 @@ test("check-scenarios: one describe per board scenario, and pending only shrinks
   fs.writeFileSync(path.join(root, ".build-kit", "pending.json"), '{"board_scenarios": ["lend_book"]}');
   assert.strictEqual(check(), "");
 
-  fs.writeFileSync(path.join(dir, "decider_test.exs"), '  describe "lends a book" do\n');
+  fs.writeFileSync(
+    path.join(dir, "decider_test.exs"),
+    '  describe "lends a book" do\n  describe "an unknown book isn\'t lent" do\n'
+  );
   assert.match(check(), /lend_book: pending for board_scenarios, but it complies; take it out/);
+
+  // Scenarios in the model are Datumo's to check: the slice is skipped here.
+  fs.writeFileSync(path.join(root, ".build-kit", "pending.json"), '{"board_scenarios": []}');
+  fs.writeFileSync(path.join(dir, "decider_test.exs"), '  describe "something else" do\n');
+  assert.match(check(), /describe not on the board: something else/);
+  const lib_dir = path.join(root, "lib", "shop", "slices", "lend_book");
+  fs.mkdirSync(lib_dir, { recursive: true });
+  fs.writeFileSync(path.join(lib_dir, "scenarios.ex"), "");
+  assert.strictEqual(check(), "");
 });
