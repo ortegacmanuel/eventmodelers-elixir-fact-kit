@@ -7,7 +7,8 @@
 // blueprint names it) has one `describe` per scenario, titled the same, in
 // `decider_test.exs` or `read_model_test.exs`, and nothing else. A test file
 // tagged `@moduletag :extra` is outside the check. A slice whose scenarios
-// are in the model (`lib/<app>/slices/<folder>/scenarios.ex`) is Datumo's to
+// are in the model (`lib/<app>/slices/<folder>/scenarios.ex`, or
+// `<slice>_scenarios.ex` beside the read model it shares) is Datumo's to
 // check (`:reference_model` compares them with the board); it's skipped here.
 //
 // What doesn't comply yet is listed in `.build-kit/pending.json` under
@@ -77,6 +78,19 @@ const pending = new Set(
   fs.existsSync(pendingFile) ? JSON.parse(fs.readFileSync(pendingFile, "utf8")).board_scenarios || [] : []
 );
 
+// Slices whose scenarios are in the model: their folder's `scenarios.ex`, or
+// `<slice>_scenarios.ex` in the folder of the read model they share.
+const inModel = new Set(
+  (fs.existsSync(`lib/${app}/slices`) ? fs.readdirSync(`lib/${app}/slices`) : []).flatMap((dir) => {
+    const files = fs.existsSync(`lib/${app}/slices/${dir}`) && fs.statSync(`lib/${app}/slices/${dir}`).isDirectory()
+      ? fs.readdirSync(`lib/${app}/slices/${dir}`)
+      : [];
+    return files
+      .filter((f) => f === "scenarios.ex" || f.endsWith("_scenarios.ex"))
+      .map((f) => (f === "scenarios.ex" ? dir : f.replace(/_scenarios\.ex$/, "")));
+  })
+);
+
 const offending = new Set();
 const messages = [];
 
@@ -86,7 +100,7 @@ for (const file of sliceFiles(slicesDir)) {
   const name = folder(slice.title);
   const dir = `test/${app}/slices/${name}`;
   if (!fs.existsSync(dir)) continue;
-  if (fs.existsSync(`lib/${app}/slices/${name}/scenarios.ex`)) continue;
+  if (inModel.has(name)) continue;
 
   const found = offences(dir, slice.specifications.map((s) => s.title));
   if (found.length === 0) continue;
