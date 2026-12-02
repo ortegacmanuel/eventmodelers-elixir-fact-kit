@@ -26,7 +26,7 @@
 //     `tag: true`, named as Datumo.Event names them (`orderId` → `order`).
 //   * A slice's scenarios (`specifications`): the events `given`, the command
 //     it decides (`when`, not for a view), the events `then` produces or the
-//     `error` (a SPEC_ERROR's description). Datumo compares them with the
+//     `error` (the atom a SPEC_ERROR's description starts with). Datumo compares them with the
 //     slice's `scenarios` in code, once the slice has them there.
 //
 // Usage:
@@ -116,8 +116,10 @@ function scenarios(json) {
     if (command !== undefined) s.when = command;
     const error = list(spec.then).find((t) => t.type === "SPEC_ERROR");
     if (error) {
-      const reason = (error.description || "").trim();
-      if (reason) s.error = reason;
+      // `book_not_found`, or `book_not_found — why`: the atom first, as
+      // scenarios_from_board.exs writes it. No atom, no error to compare.
+      const m = (error.description || "").trim().match(/^([\p{Ll}_][\p{Ll}0-9_]*[?!]?)(?=$|\s*[:—–-])/u);
+      if (m) s.error = m[1];
     } else {
       s.then = titles(spec.then, "EVENT");
     }

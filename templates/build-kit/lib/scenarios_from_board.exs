@@ -244,7 +244,7 @@ defmodule ScenariosFromBoard do
 
     args =
       case present(query) do
-        [] -> "nil"
+        [] -> inferred_args(ctx.slice.read_model.module, spec, ctx)
         [f] -> value(f["example"], query_defs[f["name"]], nil, :input)
         fs -> "%{" <> Enum.map_join(fs, ", ", &"#{key(&1["name"])}: #{value(&1["example"], query_defs[&1["name"]], nil, :input)}") <> "}"
       end
@@ -270,14 +270,67 @@ defmodule ScenariosFromBoard do
     expect =
       cond do
         spec["expectEmptyList"] -> "[]"
+        list? and rows == [] -> ":no_rows_on_the_board"
         list? -> "[#{Enum.join(rows, ", ")}]"
         rows != [] -> hd(rows)
         single -> single
         true -> "_"
       end
 
-    ctx = if expect == "_", do: warn(ctx, "#{spec["title"]}: the board has no rows to expect"), else: ctx
+    ctx =
+      if expect in ["_", ":no_rows_on_the_board"],
+        do: warn(ctx, "#{spec["title"]}: the board has no rows to expect"),
+        else: ctx
     {"read #{args}\nexpect #{expect}", ctx}
+  end
+
+  # The board draws no QUERY: the args are what the read model's `query/1`
+  # names (`parcela_id`, `{lote_id, _hoy}`), each taken from the first field
+  # of that name in the scenario's `given` events; `nil` for an ignored one
+  # (`_sin_clave`) or one no event carries.
+  defp inferred_args(read_model, spec, ctx) do
+    examples =
+      for element <- spec["given"] || [],
+          f <- present(element),
+          reduce: %{},
+          do: (acc -> Map.put_new(acc, key(f["name"]), {f, defs(ctx, element)[f["name"]]}))
+
+    arg = fn
+      {name, _, ctx_} when is_atom(name) and is_atom(ctx_) ->
+        case {Atom.to_string(name), examples[Atom.to_string(name)]} do
+          {"_" <> _, _} -> "nil"
+          {_, nil} -> "nil"
+          {_, {f, def}} -> value(f["example"], def, nil, :input)
+        end
+
+      _other ->
+        "nil"
+    end
+
+    case query_args(read_model) do
+      {:{}, _, parts} -> "{" <> Enum.map_join(parts, ", ", arg) <> "}"
+      {a, b} -> "{#{arg.(a)}, #{arg.(b)}}"
+      {:%{}, _, pairs} -> "%{" <> Enum.map_join(pairs, ", ", fn {k, v} -> "#{k}: #{arg.(v)}" end) <> "}"
+      nil -> "nil"
+      single -> arg.(single)
+    end
+  end
+
+  # The first `query/1` clause's argument, from the read model's source.
+  defp query_args(read_model) do
+    with source when is_list(source) <- read_model.module_info(:compile)[:source],
+         {:ok, ast} <- source |> List.to_string() |> File.read!() |> Code.string_to_quoted() do
+      {_, found} =
+        Macro.prewalk(ast, nil, fn
+          {:def, _, [{:query, _, [arg]} | _]} = node, nil -> {node, arg}
+          {:def, _, [{:when, _, [{:query, _, [arg]} | _]} | _]} = node, nil -> {node, arg}
+          node, acc -> {node, acc}
+        end)
+
+      found
+    else
+      _ -> nil
+    end
   end
 
   # Fields with an example; a field left blank isn't pinned down.

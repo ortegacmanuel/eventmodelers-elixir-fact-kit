@@ -42,7 +42,7 @@ function board() {
         title: "an unknown book isn't lent",
         given: [],
         when: [{ type: "COMMAND", title: "LendBook" }],
-        then: [{ type: "SPEC_ERROR", title: "an unknown book isn't lent", description: " book_not_found " }],
+        then: [{ type: "SPEC_ERROR", title: "an unknown book isn't lent", description: " book_not_found — the board explains why " }],
       },
     ],
   });
