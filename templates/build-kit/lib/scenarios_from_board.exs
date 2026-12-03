@@ -58,7 +58,11 @@ defmodule ScenariosFromBoard do
 
   defp generate(title, base) do
     slice = Enum.find(base.slices, &(&1.name == title)) || throw({:skip, "isn't in the model: declare it first"})
-    board = Enum.find(base.jsons, &(&1["title"] == title)) || throw({:skip, "no slice.json with this title"})
+    # A slice can be fetched from two contexts (an older chapter keeps a copy):
+    # the one marked Done is the slice, as for the reference model.
+    board =
+      Enum.find(base.jsons, &(&1["title"] == title and &1["status"] == "Done")) ||
+        Enum.find(base.jsons, &(&1["title"] == title)) || throw({:skip, "no slice.json with this title"})
 
     ctx = Map.merge(base, %{slice: slice, aliases: MapSet.new(), warnings: []})
 
