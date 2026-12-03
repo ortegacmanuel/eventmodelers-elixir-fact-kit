@@ -24,6 +24,9 @@
 //   * A copy (`elementCopy: true`) carries its original's `id`.
 //   * An event's tags: its fields (and subfields) with `idAttribute: true` or
 //     `tag: true`, named as Datumo.Event names them (`orderId` → `order`).
+//     A tag named otherwise than its field (Datumo's `access: [:token]`) is
+//     said in the event's description, one line each: `tag access: token`
+//     (backticks optional). The field then counts as tagged, under that name.
 //   * A slice's scenarios (`specifications`): the events `given`, the command
 //     it decides (`when`, not for a view), the events `then` produces or the
 //     `error` (the atom a SPEC_ERROR's description starts with). Datumo compares them with the
@@ -79,13 +82,23 @@ function tagName(name) {
     .toLowerCase();
 }
 
+// `tag access: token` lines in an element's description: field → tag name.
+function aliases(element) {
+  const out = new Map();
+  const re = /^\s*`?tag\s+([a-z][a-z0-9_]*)\s*:\s*([A-Za-z][A-Za-z0-9]*)`?\s*$/gm;
+  for (const m of String(element.description || "").matchAll(re)) out.set(m[2], m[1]);
+  return out;
+}
+
 function tags(event, originals) {
   const source = event.elementCopy === true ? originals.get(event.id) || event : event;
   if (!Array.isArray(source.fields)) return null;
+  const alias = aliases(source);
   const names = new Set();
   for (const field of source.fields) {
     for (const f of [field, ...list(field.subfields)]) {
-      if (f.idAttribute === true || f.tag === true) names.add(tagName(f.name));
+      if (alias.has(f.name)) names.add(alias.get(f.name));
+      else if (f.idAttribute === true || f.tag === true) names.add(tagName(f.name));
     }
   }
   return [...names].sort(byTitle);

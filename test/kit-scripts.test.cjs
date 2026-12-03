@@ -100,6 +100,18 @@ test("datumo-reference writes the built slices in Datumo's format", () => {
   assert.deepStrictEqual(seed.produces, [{ name: "BookAdded", tags: [] }]);
 });
 
+test("an event's description names a tag otherwise than its field: `tag access: token`", () => {
+  const root = board();
+  const file = path.join(root, ".build-kit", ".slices", "lending", "lend", "slice.json");
+  const json = JSON.parse(fs.readFileSync(file, "utf8"));
+  const lent = json.events.find((e) => e.title === "BookLent");
+  lent.fields.push({ name: "token" }, { name: "previousToken" });
+  lent.description = "A loan.\n\n`tag access: token`\ntag access: previousToken\n";
+  fs.writeFileSync(file, JSON.stringify(json));
+  const [lend] = reference(root).chapters[0].slices;
+  assert.deepStrictEqual(lend.produces, [{ name: "BookLent", tags: ["access", "book", "member"] }]);
+});
+
 test("a scenario's element with only an id takes its title from that element, or a copy's original", () => {
   const root = board();
   const file = path.join(root, ".build-kit", ".slices", "lending", "lend", "slice.json");
