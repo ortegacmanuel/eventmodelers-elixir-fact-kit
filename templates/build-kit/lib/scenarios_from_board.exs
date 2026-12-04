@@ -16,6 +16,20 @@
 # an event's dates as strings, and what a read model returns isn't typed
 # anywhere. A scenario that fails on a date's type is fixed by hand.
 #
+# A few board spellings mean something:
+#
+#   * `null` as a view row's (or a query's) example is a field that is there and
+#     is nil.
+#   * A read-model field drawn with subfields is a record: its keys are the
+#     code's atoms, at every level that declares them. Without subfields it's
+#     JSON, and its keys stay strings.
+#   * A query field the board doesn't type takes a JSON object or list as that
+#     term.
+#   * A board field finds its struct field however the code spells it
+#     (`anadidaEn` finds `:añadida_en`).
+#   * A read model that is a copy of a list view's (`linkedId`) is a list too;
+#     a scenario that expects nothing of a one-row view expects nil.
+#
 # Without `--write` it prints the file. Anything it can't place (a field the
 # struct doesn't have, an event no slice produces) is said on stderr.
 
@@ -64,7 +78,7 @@ defmodule ScenariosFromBoard do
       Enum.find(base.jsons, &(&1["title"] == title and &1["status"] == "Done")) ||
         Enum.find(base.jsons, &(&1["title"] == title)) || throw({:skip, "no slice.json with this title"})
 
-    ctx = Map.merge(base, %{slice: slice, aliases: MapSet.new(), warnings: []})
+    ctx = Map.merge(base, %{slice: slice, board: board, aliases: MapSet.new(), warnings: []})
 
     {scenarios, ctx} = Enum.map_reduce(board["specifications"] || [], ctx, &scenario/2)
     if scenarios == [], do: throw({:skip, "no scenarios on the board"})
@@ -196,17 +210,15 @@ defmodule ScenariosFromBoard do
 
   defp event_struct(module, element, command, ctx) do
     defs = defs(ctx, element)
-    known = module |> struct() |> Map.keys() |> Enum.map(&to_string/1)
-
     {pairs, ctx} =
       Enum.flat_map_reduce(present(element), ctx, fn f, ctx ->
-        key = key(f["name"])
+        key = field_of(module, f["name"])
 
-        if key in known do
+        if key do
           type = command && ecto_type(command, key)
           {["#{key}: #{value(f["example"], defs[f["name"]], type, :pattern)}"], ctx}
         else
-          {[], warn(ctx, "#{inspect(module)} has no field #{key} (#{element["title"]}.#{f["name"]} on the board)")}
+          {[], warn(ctx, "#{inspect(module)} has no field #{key(f["name"])} (#{element["title"]}.#{f["name"]} on the board)")}
         end
       end)
 
@@ -218,28 +230,26 @@ defmodule ScenariosFromBoard do
     command = ctx.slice.command.module
     when_element = Enum.find(spec["when"] || [], &(&1["type"] == "COMMAND")) || %{"fields" => []}
     defs = defs(ctx, when_element)
-    known = command |> struct() |> Map.keys() |> Enum.map(&to_string/1)
-
     {pairs, ctx} =
       Enum.flat_map_reduce(present(when_element), ctx, fn f, ctx ->
-        key = key(f["name"])
+        key = field_of(command, f["name"])
 
-        if key in known,
+        if key,
           do: {["#{key}: #{value(f["example"], defs[f["name"]], ecto_type(command, key), :input)}"], ctx},
-          else: {[], warn(ctx, "#{inspect(command)} has no field #{key}")}
+          else: {[], warn(ctx, "#{inspect(command)} has no field #{key(f["name"])}")}
       end)
 
     # A generated field (an id, a timestamp) travels on the command, but the
     # board writes its example only on the event `then` produces: take it
     # from there.
-    given_keys = Enum.map(present(when_element), &key(&1["name"]))
+    given_keys = Enum.map(present(when_element), &field_of(command, &1["name"]))
 
     generated =
       for element <- spec["then"] || [],
           element["type"] == "EVENT",
           f <- present(element),
-          k = key(f["name"]),
-          k in known and k not in given_keys,
+          k = field_of(command, f["name"]),
+          k != nil and k not in given_keys,
           uniq: true,
           do: {k, f}
 
@@ -291,11 +301,14 @@ defmodule ScenariosFromBoard do
     args =
       case present(query) do
         [] -> inferred_args(ctx.slice.read_model.module, spec, ctx)
-        [f] -> value(f["example"], query_defs[f["name"]], nil, :input)
-        fs -> "%{" <> Enum.map_join(fs, ", ", &"#{key(&1["name"])}: #{value(&1["example"], query_defs[&1["name"]], nil, :input)}") <> "}"
+        [f] -> query_value(f["example"], query_defs[f["name"]])
+        fs -> "%{" <> Enum.map_join(fs, ", ", &"#{key(&1["name"])}: #{query_value(&1["example"], query_defs[&1["name"]])}") <> "}"
       end
 
-    read_model = Enum.find(spec["then"] || [], &(&1["type"] == "READMODEL")) || %{}
+    # A scenario that expects nothing may draw no read model: the slice's own.
+    read_model =
+      Enum.find(spec["then"] || [], &(&1["type"] == "READMODEL")) ||
+        if(spec["expectEmptyList"], do: Enum.find(ctx.board["readmodels"] || [], %{}, &(!&1["elementCopy"])), else: %{})
     rm_defs = defs(ctx, read_model)
     # A list of rows: a read model drawn as a list element (a to-do list), or
     # one the board gives several rows of. A field drawn as a List is a list
@@ -322,7 +335,8 @@ defmodule ScenariosFromBoard do
 
     expect =
       cond do
-        spec["expectEmptyList"] -> "[]"
+        # A list with no rows, or a one-row view with none: nothing to show.
+        spec["expectEmptyList"] -> if(list?, do: "[]", else: "nil")
         list? and rows == [] and single != nil -> "[#{single}]"
         list? and rows == [] -> ":no_rows_on_the_board"
         list? -> "[#{Enum.join(rows, ", ")}]"
@@ -338,9 +352,23 @@ defmodule ScenariosFromBoard do
     {"read #{args}\nexpect #{expect}", ctx}
   end
 
+  # A query field the board doesn't type: a JSON object or list is that term
+  # (the versions in force, `{"ofac_sdn": "2026-10-22"}`), anything else as usual.
+  defp query_value(example, nil) when is_binary(example) do
+    case Jason.decode(example) do
+      {:ok, term} when is_map(term) or is_list(term) -> json(example)
+      _ -> value(example, nil, nil, :input)
+    end
+  end
+
+  defp query_value(example, def), do: value(example, def, nil, :input)
+
   defp list_element?(read_model, ctx) do
     Enum.any?(ctx.jsons, fn json ->
-      Enum.any?(json["readmodels"] || [], &(&1["id"] == read_model["id"] and &1["listElement"] == true))
+      Enum.any?(
+        json["readmodels"] || [],
+        &(read_model["id"] in [&1["id"], &1["linkedId"]] and &1["listElement"] == true)
+      )
     end)
   end
 
@@ -407,10 +435,23 @@ defmodule ScenariosFromBoard do
   # `expect`), :data (a FACT map's data), :row (a view's row).
   # A view row's example is JSON already: a number or a boolean stays one.
   # A whole number in a field drawn as a Double is a float.
+  # `null` on the board is a field the row has, and it's nil.
+  defp value("null", _def, _ecto, use) when use in [:row, :input], do: "nil"
+
   defp value(example, _def, _ecto, :row) when is_float(example) and example == 0, do: "+0.0"
 
   defp value(example, %{"type" => "Double"} = def, ecto, :row) when is_integer(example),
     do: value(example / 1, def, ecto, :row)
+
+  # A field the board draws with subfields is a record: its rows' keys are
+  # the code's (`iucnCat` → :iucn_cat), at every level that declares them.
+  # Without subfields it's JSON, and its keys stay strings.
+  defp value(example, %{"subfields" => [_ | _]} = def, _ecto, :row) do
+    case if(is_binary(example), do: Jason.decode(example), else: {:ok, example}) do
+      {:ok, term} when is_list(term) or is_map(term) -> record(term, def)
+      _ -> inspect(example)
+    end
+  end
 
   defp value(example, _def, _ecto, :row) when not is_binary(example),
     do: inspect(example, limit: :infinity, printable_limit: :infinity)
@@ -483,6 +524,28 @@ defmodule ScenariosFromBoard do
     end
   end
 
+  defp record(list, def) when is_list(list), do: "[" <> Enum.map_join(list, ", ", &record(&1, def)) <> "]"
+
+  defp record(map, def) when is_map(map) do
+    subs = Map.new(def["subfields"] || [], &{&1["name"], &1})
+
+    "%{" <>
+      Enum.map_join(Enum.sort_by(map, &key(elem(&1, 0))), ", ", fn {k, v} ->
+        sub = subs[k] || Enum.find_value(subs, fn {n, d} -> key(n) == key(k) && d end)
+
+        rendered =
+          cond do
+            sub != nil and (sub["subfields"] || []) != [] and (is_map(v) or is_list(v)) -> record(v, sub)
+            sub != nil and sub["type"] == "Double" and is_integer(v) -> inspect(v / 1)
+            true -> inspect(v, limit: :infinity, printable_limit: :infinity)
+          end
+
+        "#{key(k)}: #{rendered}"
+      end) <> "}"
+  end
+
+  defp record(other, _def), do: inspect(other, limit: :infinity, printable_limit: :infinity)
+
   defp json(example) do
     case Jason.decode(example) do
       {:ok, term} when is_list(term) or is_map(term) -> inspect(term, limit: :infinity, printable_limit: :infinity)
@@ -497,6 +560,13 @@ defmodule ScenariosFromBoard do
     |> String.replace(~r/\p{Mn}/u, "")
     |> Macro.underscore()
     |> String.replace(~r/[^a-z0-9_]/, "_")
+  end
+
+  # The struct field a board field names, as the code spells it: `añadidaEn`
+  # is `:añadida_en`, and `anadidaEn` would find it too. nil when there's none.
+  defp field_of(module, name) do
+    k = key(name)
+    module |> struct() |> Map.keys() |> Enum.map(&to_string/1) |> Enum.find(&(key(&1) == k))
   end
 
   # `bookId` → "book", as Datumo.Event names a tag.
