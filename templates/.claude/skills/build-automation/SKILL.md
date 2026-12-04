@@ -284,6 +284,24 @@ and while the history is small the read takes milliseconds. If a queue's read
 becomes slow, say so in the progress log; don't keep a list of "done" ids
 next to the store.
 
+### What every row of a pass shares
+
+When every row needs the same costly input — a whole view to compare each row
+against — read it once per pass, not once per row: define `pass/0` and
+`work/2` instead of `work/1` (Datumo 0.7.5).
+
+```elixir
+@impl true
+def pass, do: MyApp.Slices.CheckedGeometries.Context.all()
+
+@impl true
+def work(plot, others), do: …
+```
+
+Datumo calls `pass/0` once per pass, only when there are rows to start, and
+hands its value to every `work/2` of that pass. It is an observation like the
+rest of `work`: what it reads goes into the command, and the decider judges.
+
 ### The external system failing is a domain case
 
 If `slice.json` models a failure event, `work/1` returns the command that
