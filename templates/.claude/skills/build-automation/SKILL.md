@@ -222,8 +222,13 @@ What Datumo does with it (`Datumo.Processor`):
 - Runs up to `max_in_flight` rows at once, each in its own task, and **never
   the same row twice at once** (by `key/1`).
 - A row that fails — `work/1` or the decider returns `{:error, reason}`, or
-  the task crashes — **waits for the next sweep**, and its failure is logged
-  once. The row stays in the queue, which is durable: a restart loses nothing.
+  the task crashes — **is tried again later, each time later**: one sweep,
+  then two, four… up to `:max_backoff` (one hour). Its failure is logged once.
+- After `:max_attempts` failures (10; `:infinity` never gives up) the row is
+  **parked**: logged as an error and not tried again until
+  `Datumo.Processor.retry/2` or a restart; `Datumo.Processor.parked/1` lists
+  them (Datumo 0.7.7). The row stays in the queue, which is durable: a
+  restart loses nothing.
 - When a row ends, the next rows start at once.
 
 Non-negotiable rules:
@@ -307,9 +312,11 @@ reads goes into the command, and the decider judges.
 ### The external system failing is a domain case
 
 If `slice.json` models a failure event, `work/1` returns the command that
-records it. If it doesn't, return `{:error, reason}`: Datumo logs it and the
-row stays in the queue for the next sweep. Don't invent a failure event:
-that's a modelling decision, and it belongs to the board.
+records it. If it doesn't, return `{:error, reason}`: Datumo logs it, tries
+the row again later and, if it keeps failing, parks it. The row stays in the
+queue. Don't invent a failure event: that's a modelling decision, and it
+belongs to the board. A parked row is a question for the board: if the
+business has to see it, it is an outcome the decider should write.
 
 And if the external system failing produces a **reassuring** result rather than a
 visible error, say so in a one-line comment where it's handled. That's the class of
