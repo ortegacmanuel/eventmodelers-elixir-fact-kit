@@ -287,8 +287,8 @@ next to the store.
 ### What every row of a pass shares
 
 When every row needs the same costly input — a whole view to compare each row
-against — read it once per pass, not once per row: define `pass/0` and
-`work/2` instead of `work/1` (Datumo 0.7.5).
+against — read it once, not once per row: define `pass/0` and `work/2`
+instead of `work/1` (Datumo 0.7.6).
 
 ```elixir
 @impl true
@@ -298,9 +298,11 @@ def pass, do: MyApp.Slices.CheckedGeometries.Context.all()
 def work(plot, others), do: …
 ```
 
-Datumo calls `pass/0` once per pass, only when there are rows to start, and
-hands its value to every `work/2` of that pass. It is an observation like the
-rest of `work`: what it reads goes into the command, and the decider judges.
+Datumo calls `pass/0` when it starts rows and has no value at hand, and hands
+that value to every `work/2` while it is busy; it drops it when nothing is in
+flight and at every sweep, so a long queue is worked with one value, never
+older than a sweep. It is an observation like the rest of `work`: what it
+reads goes into the command, and the decider judges.
 
 ### The external system failing is a domain case
 
