@@ -164,8 +164,9 @@ The tag comes from the same rule as on the write side: fields with
 `idAttribute: true`. If you don't know which one scopes this view, look at which
 read model field is the `idAttribute`.
 
-**Exception: a TODO queue isn't scoped by tag.** Its consumer is a processor,
-which has no session or any other identity to filter by. The query goes by types
+**Exception: a TODO queue isn't scoped by tag.** Its consumer is a processor
+(`Datumo.Processor`, which reads it through the model's `todo`), with no
+session or any other identity to filter by. The query goes by types
 alone, and that's correct — say so in a one-line comment on `query/1` so nobody "fixes" it.
 
 > **And you can check which one this is.** Nothing in a read slice's own
@@ -212,17 +213,12 @@ none (`Datumo.StateView.read(db, ReadModel, nil)`).
 One line. `StateView.read/3` reads through `Datumo.Reader` (indexes, never a
 ledger scan), follows `next_query/1` and calls `project/2`.
 
-**A TODO queue — a read model that feeds an AUTOMATION — exposes `pending/0`**,
-whatever its title: the automation is built against that name, often before
-this slice exists (see `/build-automation` Step 1). If what's pending depends on
-the date, the `Context` reads the clock and passes it in; `ReadModel` stays pure.
-
-```elixir
-def pending, do: Datumo.StateView.read(MyApp.Application.fact_db(), ReadModel, Date.utc_today())
-```
-
-The `:automation_queue` rule (`Datumo.Rules`) fails if a processor's queue is built
-without it.
+**A TODO queue — a read model that feeds an AUTOMATION — needs no `context.ex`**
+unless a screen also shows it: `Datumo.Processor` reads it through the
+automation's `todo` in the model (see `/build-automation` Step 1). Its
+`project/2` returns **a list of rows**, one per item of work. If what's pending
+depends on the date, the read model takes it as its argument and the
+processor passes it (`todo_args/0`); `ReadModel` stays pure.
 
 No presentation formatting in `project/2` either: formatted strings, translated
 text and rendering decisions belong to the screen, not the model.

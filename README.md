@@ -23,14 +23,14 @@ loop built from it, and the screens written afterwards.
 | `.build-kit/LEARNED.md` | the traps this kit has already paid for, read before every slice. `AGENTS.md` is not shipped: the CLI generates it from what the loop learns |
 | `.build-kit/lib/*.md` | the ralph loop prompts, and `AGENT.md`: a pointer to where each thing lives, since its old content is now in the prompts, `LEARNED.md` and the generated `AGENTS.md` |
 | project root | a real Phoenix app: endpoint, router, layouts, assets, supervision tree — compiles and its tests pass as installed |
-| `{:datumo, "~> 0.7.1"}` | the framework, from Hex: [Datumo](https://github.com/ortegacmanuel/datumo). `Decide`, `StateChange`, `StateView`, `Event`, `Command`, `Query`, `Scenario`, `Rules` |
-| `lib/my_app/application.ex` | starts FACT and the `TaskSupervisor`; the only framework code the app keeps |
+| `{:datumo, "~> 0.7.3"}` | the framework, from Hex: [Datumo](https://github.com/ortegacmanuel/datumo). `Decide`, `StateChange`, `StateView`, `Event`, `Command`, `Query`, `Scenario`, `Rules`, `Processor`, `App` |
+| `lib/my_app/application.ex` | starts FACT and `Datumo.App`, which runs every automation of the model; the only framework code the app keeps |
 | `lib/my_app/model.ex` | the event model in code (`Datumo.Model`): the agent declares each slice in it before building it; empty until the first one |
 | `.build-kit/lib/datumo-reference.cjs` | the board as a Datumo reference model (`.build-kit/model.json`): Datumo doesn't know eventmodelers.ai, this kit translates it. `mix datumo.validate` compares the model in code with it |
 | `.build-kit/lib/check-scenarios.cjs` | for slices whose scenarios are still tests (built before 0.7.1): their tests are their board scenarios, one `describe` each; what doesn't comply yet is in `.build-kit/pending.json` |
 | `.build-kit/lib/scenarios_from_board.exs` | a slice's board scenarios as its `scenarios.ex` (`mix run … "<Slice>" --write`): example values cast to each field's type, modules from the model |
 | `test/my_app/model_test.exs` | every slice's scenarios (`scenarios.ex`, `Datumo.Model.Scenarios`) as tests (`Datumo.Model.Test`) |
-| `test/my_app/rules_test.exs` | the architecture rules (`Datumo.Rules`): slice isolation, the slice contract, scenario tests are the board's, events match the board, every automation's queue exposes `pending/0`, no persistence, the model in code matches the board |
+| `test/my_app/rules_test.exs` | the architecture rules (`Datumo.Rules`): slice isolation, the slice contract, scenario tests are the board's, events match the board, a hand-written processor's queue exposes `pending/0`, no persistence, the model in code matches the board |
 | `config :my_app, Datumo.Rules` | the project's declared domain modules, and what doesn't comply with a rule yet |
 | `docs/screens/` | a worked example of a screen brief |
 
@@ -124,16 +124,17 @@ mix setup && mix precommit
 |---|---|---|
 | `commands` / `events` | `build-state-change` | command, event, `decider`, `context` |
 | `readmodels` / `queries` | `build-state-view` | `read_model`, `context` |
-| non-empty `processors` | `build-automation` | those four + `processor` |
+| non-empty `processors` | `build-automation` | command, event, `decider` + `processor` (no `context`) |
 | an inbound external event | `build-webhook` | those four + controller and plug |
 
 **An automation reads a TODO list, it doesn't react to an event.** That is
 Event Modeling's automation pattern, and what the board draws: events open and
 close items on a read model, the `READMODEL → AUTOMATION` edge feeds the
-processor, the processor issues the command. Here the processor polls that read
-model — its own state-view slice — through `pending/0`. Most other build kits
-subscribe the processor to a trigger event instead, and rebuild whatever list
-they need inside it.
+processor, the processor issues the command. Here the model names that read
+model (`todo`) and `Datumo.Processor` works its rows: it wakes when an event
+the view reads is appended, and on a slow sweep, and the slice only writes
+`work(row)` → command. Most other build kits subscribe the processor to a
+trigger event instead, and rebuild whatever list they need inside it.
 
 ## Three ideas, one slice
 
@@ -157,7 +158,7 @@ shape; and the shell runs it.
 | `read_model.ex` (read) | functional core | a fold (`initial_state` + `apply_event`) plus `project` — the read-side twin: *evolve* with no *decide* |
 | `context.ex` | imperative shell (the slice's part) | the clock, generated ids, error handling |
 | `Datumo.Decide` / `Datumo.StateView` | imperative shell (shared) | reading the store, the fold loop, the append, retries, the visibility wait |
-| `processor.ex` | imperative shell | the polling loop and the external system |
+| `processor.ex` | imperative shell | the external system: `work(row)` → command. The loop is `Datumo.Processor`'s |
 
 That's why the pure module is named for its role, not its layer: the call says
 what happens — `Datumo.Decide.execute(db, Decider, cmd)`,
@@ -272,9 +273,8 @@ Not bugs in this kit — behaviour of the ralph loop that will bite you:
 - **Planned slices are built in no particular order.** The loop takes the
   first Planned slice in the order the server returns them, which is neither
   the board's columns nor the dependencies, and changes over time. An
-  automation can come before its TODO queue: it is built against
-  `<Queue>.Context.pending/0`, logs a warning on every poll until the queue is
-  built, and the `:automation_queue` rule (`Datumo.Rules`) checks the two agree once both are.
+  automation can come before its TODO queue: the model's `todo` must name a
+  built view, so `/build-automation` builds the queue's slice first.
 - **An automation's external system must be written on the board.** Name it in
   the AUTOMATION's description (a real API, or a fake that only logs). Without
   it, the processor records the fact and sends nothing.

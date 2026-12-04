@@ -86,10 +86,11 @@ your first slice: `decide.ex`, `reader.ex`, `state_change.ex`, `state_view.ex`,
   board — read as raw maps (`%{"event_type" => ..., "event_data" => ...}`),
   never another slice's struct. No view calls another view; no module outside
   `slices/` folds events for several slices: each slice folds its own.
-  - **The one exception is an automation's `processor.ex`:** it may call the
-    `Context` of its queue (always through `pending/0`), of the slice whose
-    command it issues and of a view it consults — always the `Context`, never a
-    `Decider`, a `ReadModel` or a struct. What it
+  - **An automation's `processor.ex`** (`use Datumo.Processor`) names only its
+    own slice's command: `work(row)` returns it and Datumo decides it with the
+    model's decider. Its queue comes from the model's `todo`, never from a
+    `Context`. If it must consult another view, it calls that view's
+    `Context` — never a `Decider`, a `ReadModel` or a struct — and what it
     reads that way is not in the command's append condition, so any rule that
     matters is checked again in that command's `execute/2`.
   - **Declared domain modules** are shared knowledge that folds no events: a
@@ -429,8 +430,8 @@ lib/my_app/slices/<slice>/
 ├── <event>.ex         # @derive {Datumo.Event, type:, tags:} + defstruct
 ├── decider.ex         # use Datumo.StateChange — the invariants (write slices)
 ├── read_model.ex      # @behaviour Datumo.StateView — the fold    (read slices)
-├── context.ex         # public API: generate, build, Decide.execute
-├── processor.ex       # automations only: GenServer polling the TODO queue
+├── context.ex         # public API: generate, build, Decide.execute (not for an automation)
+├── processor.ex       # automations only: use Datumo.Processor, work(row) → command
 └── scenarios.ex       # the board's specifications (Datumo.Model.Scenarios)
 
 ```
@@ -438,14 +439,13 @@ lib/my_app/slices/<slice>/
 A read slice is two files: `read_model.ex` and `context.ex`.
 
 **A `Context` exposes its role's function, always with the same name**, so a
-screen, a controller or an automation can call it before the slice is built —
+screen or a controller can call it before the slice is built —
 the slice's name is already in the module:
 
 | slice | function | e.g. |
 |---|---|---|
 | write | `execute/1` — params in, `{:ok, id}` or `{:error, _}` out | `LendBook.Context.execute(params)` |
 | read | `read/0` or `read/1`, with the read model's args | `Catalogue.Context.read()` |
-| TODO queue | `pending/0` | `OverdueLoans.Context.pending()` |
 
 The `:context_api` rule (`Datumo.Rules`) fails on a `context.ex` without it.
 

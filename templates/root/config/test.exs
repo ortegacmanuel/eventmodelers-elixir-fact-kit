@@ -24,8 +24,7 @@ config :phoenix,
 # A separate store, so tests never mix with development data.
 config :my_app, fact_path: "data/test/fact_db"
 
-# Automation slices poll or subscribe. Left running during the suite they make
-# real network calls, so every processor takes a `start?` option and it is
-# switched off here:
-#
-#     config :my_app, :my_automation_slice, start?: false
+# Automation slices wake on events and on a sweep. Left running during the
+# suite they make real network calls, so every processor `Datumo.App` starts
+# stays idle here (a test runs one pass with `Datumo.Processor.run_once/2`):
+config :my_app, Datumo.App, start?: false

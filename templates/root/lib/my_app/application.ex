@@ -19,9 +19,10 @@ defmodule MyApp.Application do
       # The event store: files, no database. Before the Endpoint, so nothing can
       # serve a request against a store that isn't up.
       {Fact.Supervisor, databases: [fact_path]},
-      # For slice work that must not block the caller — an automation slice's
-      # external calls run as tasks under here.
-      {Task.Supervisor, name: MyApp.TaskSupervisor},
+      # The automations of the model (`lib/my_app/model.ex`): one
+      # `Datumo.Processor` each, for every automation whose processor uses it.
+      {Datumo.App,
+       model: MyApp.Model, store: &fact_db/0, config: Application.get_env(:my_app, Datumo.App, [])},
       MyAppWeb.Endpoint
     ]
 

@@ -341,7 +341,9 @@ The two ways it says no, and what the user sees:
   translates the atom.
 
 A processor builds commands from facts, so a changeset error there is a bug,
-not an answer: log it and let the task fail.
+not an answer: `work/1` returns it as `{:error, changeset}` and Datumo logs it.
+An automation's command has **no `context.ex`**: `Datumo.Processor` decides it
+(see `/build-automation`).
 
 ---
 

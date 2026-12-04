@@ -87,3 +87,17 @@ changes nothing that's already there, so it can run again.
 ```elixir
 def cli, do: [preferred_envs: [precommit: :test]]
 ```
+
+**And, once you have `lib/my_app/model.ex`, add `Datumo.App` to your
+supervision tree by hand** (after `Fact.Supervisor`), and switch it off in
+`config/test.exs`. It runs every automation of the model built with
+`/build-automation`; the installer doesn't add it yet.
+
+```elixir
+{Datumo.App, model: MyApp.Model, store: &fact_db/0,
+ config: Application.get_env(:my_app, Datumo.App, [])},
+```
+
+```elixir
+config :my_app, Datumo.App, start?: false
+```

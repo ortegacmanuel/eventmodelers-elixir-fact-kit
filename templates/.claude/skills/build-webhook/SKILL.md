@@ -29,13 +29,13 @@ The difference isn't "there's an external system": it's **who starts**.
 
 | | who starts | entry point |
 |---|---|---|
-| **Automation** | us, polling a TODO queue | `processor.ex` (GenServer) |
+| **Automation** | us, working a TODO queue | `processor.ex` (`use Datumo.Processor`) |
 | **Webhook** | the external system, whenever it likes | a **Phoenix controller** |
 
 If the slice describes something that *arrives at us* — a payment confirmation, a
 result another service computed and returns later, a status change in another
-system — it's a webhook. And then **there is no processor**: there's nothing to
-poll, because we aren't the ones asking.
+system — it's a webhook. And then **there is no processor**: there's no queue to
+work, because we aren't the ones asking.
 
 A common mistake is standing up a GenServer for this. It's redundant: the caller
 already brings the data.
@@ -214,7 +214,7 @@ mix test test/my_app/slices/<slice>/ test/my_app_web/controllers/
 ## Final check against `slice.json`
 
 - [ ] The four write files exist, built with `/build-state-change`.
-- [ ] **There is no processor.** If you wrote a GenServer, this slice wasn't a
+- [ ] **There is no processor.** If you wrote one, this slice wasn't a
       webhook.
 - [ ] **One domain event**, not a "webhook received" one.
 - [ ] Field names are domain names, not the provider's.
