@@ -133,6 +133,32 @@ test("a scenario's element with only an id takes its title from that element, or
   });
 });
 
+test("access comes from the screen's actor lane, through the app's table", () => {
+  const root = board();
+  const file = path.join(root, ".build-kit", ".slices", "lending", "lend", "slice.json");
+  const json = JSON.parse(fs.readFileSync(file, "utf8"));
+  json.screens = [{ id: "s1", title: "Lend", lane: "Member · of the library" }];
+  fs.writeFileSync(file, JSON.stringify(json));
+
+  const without = reference(root).chapters[0].slices.find((s) => s.name === "Lend book");
+  assert.strictEqual(without.access, undefined, "no table, no access");
+
+  const table = path.join(root, ".build-kit", "access.json");
+  fs.writeFileSync(table, JSON.stringify({ "Member · of the library": "member" }));
+  const slices = reference(root).chapters[0].slices;
+  assert.strictEqual(slices.find((s) => s.name === "Lend book").access, "member");
+  assert.strictEqual(slices.find((s) => s.name === "Loans").access, undefined, "no screen, no lane");
+
+  fs.writeFileSync(table, JSON.stringify({}));
+  const run = require("child_process").spawnSync("node", [path.join(lib, "datumo-reference.cjs")], {
+    cwd: root, encoding: "utf8",
+  });
+  assert.match(run.stderr, /lane "Member · of the library" isn't in .*access\.json: 1 slice\(s\) without access \(Lend book\)/);
+  const lend = JSON.parse(fs.readFileSync(path.join(root, ".build-kit", "model.json"), "utf8"))
+    .chapters[0].slices.find((s) => s.name === "Lend book");
+  assert.strictEqual(lend.access, undefined, "a lane missing from the table gives no access");
+});
+
 test("--include adds the slice being built", () => {
   const model = reference(board(), "--include", "Return book");
   assert.ok(model.chapters[0].slices.some((s) => s.name === "Return book"));

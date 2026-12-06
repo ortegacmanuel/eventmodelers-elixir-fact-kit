@@ -33,6 +33,14 @@
 //     slice's `scenarios` in code, once the slice has them there. An element
 //     of a scenario with an id but no title takes the title (and type) of the
 //     element with that id.
+//   * Access (Datumo 0.7.9): who may call a state change or a state view is
+//     the actor lane its screen sits in. Lane labels are prose ("Exportador ·
+//     cooperativa o asociación"), so the translation is a table the app keeps
+//     in `.build-kit/access.json`: `{"<lane label>": "<access name>"}`.
+//     A slice whose lane is in the table gets `"access"`; without the file,
+//     no slice does. A slice with no screen (an internal to-do list) has no
+//     lane and no access. Lanes missing from the table are listed when the
+//     file exists, so none is left out by accident.
 //
 // Usage:
 //   node .build-kit/lib/datumo-reference.cjs [--include "<Slice title>"] [slices-dir] [output]
@@ -142,6 +150,20 @@ function scenarios(json) {
   });
 }
 
+// The lane label → access name table, or null when the app has none.
+const accessFile = path.resolve(slicesDir, "..", "access.json");
+const accessTable = fs.existsSync(accessFile) ? JSON.parse(fs.readFileSync(accessFile, "utf8")) : null;
+const unmappedLanes = new Map();
+
+function access(json) {
+  const lane = (list(json.screens)[0] || {}).lane;
+  if (!accessTable || !lane) return undefined;
+  if (Object.prototype.hasOwnProperty.call(accessTable, lane)) return accessTable[lane];
+  if (!unmappedLanes.has(lane)) unmappedLanes.set(lane, []);
+  unmappedLanes.get(lane).push(json.title);
+  return undefined;
+}
+
 function slice(json, originals) {
   const base = { name: json.title };
 
@@ -152,6 +174,7 @@ function slice(json, originals) {
         type: "state_change",
         command: named(list(json.commands)[0]),
         produces: produced(json, originals),
+        access: access(json),
       };
 
     case "STATE_VIEW": {
@@ -160,7 +183,13 @@ function slice(json, originals) {
       if (reads.length === 0 && readModel && readModel.elementCopy === true) {
         reads = inbound(originals.get(readModel.id), "EVENT");
       }
-      return { ...base, type: "state_view", read_model: named(readModel), reads: reads.sort(byTitle) };
+      return {
+        ...base,
+        type: "state_view",
+        read_model: named(readModel),
+        reads: reads.sort(byTitle),
+        access: access(json),
+      };
     }
 
     case "AUTOMATION": {
@@ -250,3 +279,9 @@ const model = {
 fs.writeFileSync(output, JSON.stringify(model, null, 2) + "\n");
 const count = model.chapters.reduce((n, c) => n + c.slices.length, 0);
 console.log(`${output}: ${count} built slice(s) from ${slicesDir}`);
+for (const [lane, titles] of unmappedLanes) {
+  console.warn(
+    `lane ${JSON.stringify(lane)} isn't in ${path.relative(process.cwd(), accessFile)}: ` +
+      `${titles.length} slice(s) without access (${titles.slice(0, 3).join(", ")}${titles.length > 3 ? ", …" : ""})`
+  );
+}
