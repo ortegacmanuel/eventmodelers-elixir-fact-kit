@@ -9,28 +9,12 @@ agent learns while building goes to `.build-kit/AGENTS.md`, which the CLI
 generates from `npx @eventmodelers/cli learn`. When a learning there proves
 itself, move it here — or, if it's a rule, into `CLAUDE.md`.
 
-## The framework
-
-- Datumo, in `deps/datumo/lib/datumo/`: `decide.ex`, `reader.ex`,
-  `state_change.ex`, `state_view.ex`, `event.ex`, `command.ex`, `scenario.ex`.
-  **Don't touch it**: a change to the framework goes to Datumo, not to `deps/`.
-- `Decide` waits until the write is visible before returning: `Fact.append/3`
-  confirms 7–10 ms before a subsequent read can see it. Without that wait, a
-  LiveView that writes and immediately repaints shows the old state.
-- `Reader.read/2` reads by index instead of scanning the ledger. Measured: a
-  tag query over 20,000 events, **235 ms scanning vs 0.07 ms by index**. It
-  matters because every write starts with a read.
-- Known ceiling, deliberately **not** solved in the base framework: with the
-  append condition anchored at 0 — which is what happens when the fold finds
-  nothing — FACT scans the entire ledger. Measured: 29 ms at 531 events,
-  **4.5 s at 157,711**. The fix is anchoring on a visibility mark; the seam is
-  documented in `Datumo.Decide.read_and_fold/3`.
-
 ## About `slice.json`
 
 - **`tags: []` doesn't mean "no tags", it means "underived".** They come from
-  the fields with `idAttribute: true`. It's the most important rule in the kit.
-- **A `slice.json` of ~230 bytes is the summary stub**: six fields, no `fields`, no `events`, no `specifications`, no board comments. The loop fetches the full slice before each build; if it is still a stub, `npx @eventmodelers/cli fetch --context <ctx>` (step 0 in `CLAUDE.md`).
+  the fields with `idAttribute: true` or `tag: true`; `gen-slice.cjs` derives
+  them.
+- **A `slice.json` of ~230 bytes is the summary stub**: six fields, no `fields`, no `events`, no `specifications`, no board comments. The loop fetches the full slice before each build; if it is still a stub, `npx @eventmodelers/cli fetch --context <ctx>` («Specific to this stack» in `backend-prompt.md`).
 - The canonical folder name is `title` with spaces removed, lowercased,
   **keeping accents and `·`**. Normalising to ASCII creates a parallel folder
   the loop never looks at.
@@ -51,9 +35,9 @@ itself, move it here — or, if it's a rule, into `CLAUDE.md`.
 - **The store must exist before boot.** If it doesn't, `Application.fact_db/0`
   **raises** after two seconds and takes down whatever the user was doing. That's
   why `datumo.setup` is in the aliases for `test`, `setup` **and** `phx.server`.
-- **`mix precommit` compiles with `--warnings-as-errors`.** A
+- **The checks compile with `--warnings-as-errors`.** A
   `defp f(x, y \\ %{})` whose default is never used is a warning, and it fails
-  the gate.
+  them.
 
 ## About tests
 

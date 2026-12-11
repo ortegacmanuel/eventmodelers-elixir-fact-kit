@@ -1,0 +1,40 @@
+{
+  "chapter": "Lending",
+  "status": "Done",
+  "id": "s2",
+  "title": "Overdue loans",
+  "sliceType": "STATE_VIEW",
+  "readmodels": [
+    {
+      "id": "r1",
+      "title": "Overdue loans",
+      "dependencies": [
+        {
+          "type": "INBOUND",
+          "title": "BookLent",
+          "elementType": "EVENT"
+        },
+        {
+          "type": "INBOUND",
+          "title": "ReminderSent",
+          "elementType": "EVENT"
+        },
+        {
+          "type": "OUTBOUND",
+          "title": "Reminder sender",
+          "elementType": "AUTOMATION"
+        }
+      ],
+      "fields": [
+        {
+          "name": "loanId",
+          "type": "UUID"
+        },
+        {
+          "name": "dueOn",
+          "type": "Date"
+        }
+      ]
+    }
+  ]
+}

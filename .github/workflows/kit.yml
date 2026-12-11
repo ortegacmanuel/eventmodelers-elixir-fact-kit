@@ -1,0 +1,35 @@
+# The kit's scripts, and the kit end to end: a new Datumo app built from a
+# small board by the kit's scripts (test/e2e.sh). Checked on every push
+# instead of by hand after each change.
+name: Kit
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  kit-scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node --test test/kit-scripts.test.cjs
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # OTP 27.2 rejects hex.pm's certificate chain (key_usage_mismatch).
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: "27.3"
+          elixir-version: "1.18.1"
+      - run: mix archive.install hex datumo_new --force
+      # FACT locks its store through a Unix socket whose path is capped at
+      # ~104 characters: the app goes under a short path.
+      - run: test/e2e.sh /tmp/e2e

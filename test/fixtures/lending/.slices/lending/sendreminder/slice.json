@@ -1,0 +1,66 @@
+{
+  "chapter": "Lending",
+  "status": "Done",
+  "id": "s3",
+  "title": "Send reminder",
+  "sliceType": "AUTOMATION",
+  "processors": [
+    {
+      "id": "p1",
+      "title": "Reminder sender",
+      "dependencies": [
+        {
+          "type": "INBOUND",
+          "title": "Overdue loans",
+          "elementType": "READMODEL"
+        },
+        {
+          "type": "OUTBOUND",
+          "title": "SendReminder",
+          "elementType": "COMMAND"
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "c2",
+      "title": "SendReminder",
+      "fields": [
+        {
+          "name": "loanId",
+          "type": "UUID"
+        },
+        {
+          "name": "sentAt",
+          "type": "DateTime",
+          "generated": true
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "id": "e2",
+      "title": "ReminderSent",
+      "dependencies": [
+        {
+          "type": "INBOUND",
+          "title": "SendReminder",
+          "elementType": "COMMAND"
+        }
+      ],
+      "fields": [
+        {
+          "name": "loanId",
+          "type": "UUID",
+          "idAttribute": true
+        },
+        {
+          "name": "sentAt",
+          "type": "DateTime"
+        }
+      ]
+    }
+  ]
+}

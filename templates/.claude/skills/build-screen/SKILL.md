@@ -125,7 +125,7 @@ html = fn mod, s -> rendered_to_string(mod.render(s.assigns)) end
 - A Context that reads the store **before** building its changeset can't show
   submit-time field errors without a store: check them through `phx-change`,
   and report the Context — it should call `new/2` first.
-- Then `mix precommit`.
+- Then the checks: `mix compile --warnings-as-errors`, `mix format --check-formatted`, `mix test`.
 
 The browser check — the real page, every state — is the reviewer's or the
 product owner's QA, not yours.

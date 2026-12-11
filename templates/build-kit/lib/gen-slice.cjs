@@ -21,7 +21,9 @@
 //
 // Deterministic: the same slice.json gives the same call. Whatever the call
 // can't say faithfully stops it (exit status 1, every reason on stderr) instead
-// of being guessed: the loop asks on the board.
+// of being guessed: the loop asks on the board. A slice that needs another
+// built first (its to-do view, or any producer of what a view reads) exits
+// with status 3: the loop puts it back for later.
 //
 // The board's notions, as Datumo's generators take them:
 //
@@ -103,7 +105,7 @@ function plan(json, { jsons = [json], originals, access, model = null }) {
   }
 
   const result = call(json, { originals, access, app });
-  if (result.problems) return result;
+  if (result.problems || result.waits) return result;
 
   const calls = [result.args];
   const revisit = [];
@@ -137,7 +139,10 @@ function plan(json, { jsons = [json], originals, access, model = null }) {
 // The generator call for `json`, or `{problems}`.
 function call(json, { originals, access, app = null }) {
   const problems = [];
+  const waits = [];
   const say = (message) => problems.push(message);
+  // Not the board's to fix: another slice comes first.
+  const wait = (message) => waits.push(message);
   const chapter = json.chapter || json.context;
   if (!chapter) say("the slice has no chapter");
 
@@ -220,7 +225,7 @@ function call(json, { originals, access, app = null }) {
         reads = all.filter((e) => app.produced.has(e));
         deferred = all.filter((e) => !app.produced.has(e));
         if (all.length > 0 && reads.length === 0) {
-          say(`no slice built yet produces what the view reads (${all.join(", ")}): build one of them first`);
+          wait(`no slice built yet produces what the view reads (${all.join(", ")})`);
         }
       }
       args = ["datumo.gen.state_view", json.title, "--chapter", chapter, "--reads", reads.join(",")];
@@ -237,7 +242,7 @@ function call(json, { originals, access, app = null }) {
       }
       const todo = inbound(processor, "READMODEL")[0];
       if (app && todo !== undefined && !app.slices.has(todo)) {
-        say(`the to-do view ${JSON.stringify(todo)} isn't built yet: build it first`);
+        wait(`the to-do view ${JSON.stringify(todo)} isn't built yet`);
       }
       args = [
         "datumo.gen.automation",
@@ -257,7 +262,8 @@ function call(json, { originals, access, app = null }) {
       say(`the kit generates state changes, state views and automations, not ${json.sliceType}`);
   }
 
-  return problems.length > 0 ? { problems } : { args, deferred };
+  if (problems.length > 0) return { problems };
+  return waits.length > 0 ? { waits } : { args, deferred };
 }
 
 // Shell words, for printing.
@@ -300,6 +306,11 @@ function main(argv) {
     console.error(`${title}: the generators can't build it as the board and the app have it:`);
     for (const p of result.problems) console.error(`  * ${p}`);
     process.exit(1);
+  }
+  if (result.waits) {
+    console.error(`${title}: build it later, another slice comes first:`);
+    for (const w of result.waits) console.error(`  * ${w}`);
+    process.exit(3);
   }
 
   if (flags.has("--json")) {

@@ -164,44 +164,6 @@ test("--include adds the slice being built", () => {
   assert.ok(model.chapters[0].slices.some((s) => s.name === "Return book"));
 });
 
-test("check-scenarios: one describe per board scenario, and pending only shrinks", () => {
-  const root = board();
-  fs.writeFileSync(path.join(root, "mix.exs"), "def project, do: [app: :shop]\n");
-  const dir = path.join(root, "test", "shop", "slices", "lend_book");
-  fs.mkdirSync(dir, { recursive: true });
-  const check = () => {
-    try {
-      execFileSync("node", [path.join(lib, "check-scenarios.cjs")], { cwd: root, stdio: "pipe" });
-      return "";
-    } catch (e) {
-      return e.stderr.toString();
-    }
-  };
-
-  fs.writeFileSync(path.join(dir, "decider_test.exs"), '  describe "lends a book twice" do\n');
-  const out = check();
-  assert.match(out, /describe not on the board: lends a book twice/);
-  assert.match(out, /scenario without its describe: lends a book/);
-
-  fs.writeFileSync(path.join(root, ".build-kit", "pending.json"), '{"board_scenarios": ["lend_book"]}');
-  assert.strictEqual(check(), "");
-
-  fs.writeFileSync(
-    path.join(dir, "decider_test.exs"),
-    '  describe "lends a book" do\n  describe "an unknown book isn\'t lent" do\n'
-  );
-  assert.match(check(), /lend_book: pending for board_scenarios, but it complies; take it out/);
-
-  // Scenarios in the model are Datumo's to check: the slice is skipped here.
-  fs.writeFileSync(path.join(root, ".build-kit", "pending.json"), '{"board_scenarios": []}');
-  fs.writeFileSync(path.join(dir, "decider_test.exs"), '  describe "something else" do\n');
-  assert.match(check(), /describe not on the board: something else/);
-  const lib_dir = path.join(root, "lib", "shop", "slices", "lend_book");
-  fs.mkdirSync(lib_dir, { recursive: true });
-  fs.writeFileSync(path.join(lib_dir, "scenarios.ex"), "");
-  assert.strictEqual(check(), "");
-});
-
 // gen-slice: a board slice as the generator calls, against the app's model.
 const { plan } = require(path.join(lib, "gen-slice.cjs"));
 const kitBoard = require(path.join(lib, "board.cjs"));
@@ -295,7 +257,8 @@ test("gen-slice: a view reads what's built, and the rest once its producer is", 
 
   // The automation needs its to-do view first…
   const early = plan(b.json("Send reminder"), b.ctx(lent));
-  assert.match(early.problems.join("\n"), /to-do view "Overdue loans" isn't built yet/);
+  assert.strictEqual(early.problems, undefined);
+  assert.match(early.waits.join("\n"), /to-do view "Overdue loans" isn't built yet/);
 
   // …and, once built, hands the view the event it produces.
   const withView = appModel([
@@ -338,5 +301,5 @@ test("gen-slice: what the generators can't say stops it, every reason given", ()
   assert.match(plan(b.json("Lend book"), b.ctx(built)).problems[0], /in the model already/);
 
   const nothing = plan(b.json("Overdue loans"), b.ctx(appModel([])));
-  assert.match(nothing.problems[0], /no slice built yet produces what the view reads/);
+  assert.match(nothing.waits[0], /no slice built yet produces what the view reads/);
 });

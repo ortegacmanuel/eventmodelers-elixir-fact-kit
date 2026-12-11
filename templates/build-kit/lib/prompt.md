@@ -48,35 +48,9 @@ This is the build trigger. Setting `InProgress` and building are one atomic step
 
 2. Run `/load-slice sliceId=<payload.sliceId>` to fetch the full slice, then read the slice definition from `.build-kit/.slices/<contextSlug>/<sliceFolder>/slice.json`. The runner keeps a `slice.json` fresh from a summary endpoint, so a file holding only `id`, `title`, `status` and `sliceType` is that stub, not an empty slice — never conclude a slice has no elements from it. Only if the full fetch itself returns no commands/events/read models/fields is the slice actually empty.
 
-3. Determine the **slice type** from the slice.json:
-   - **Translation** — `sliceType === "TRANSLATION"` → read `description` and `notes` from slice.json for hints; default to `/build-automation` if nothing else is specified
-   - **Automation** — `processors` array is non-empty → invoke `/build-automation`
-   - **State-view** — `projections` or `queries` array is non-empty → invoke `/build-state-view`
-   - **State-change** — default (has `commands` / `events`) → invoke `/build-state-change`
+3. Build it as `.build-kit/lib/backend-prompt.md` says, steps 5–13: the baseline gate, `gen-slice.cjs` and the scenarios, the `scaffold:` commit, the leaves until `mix datumo.done --since` passes, the slices it touched, the checks, the `feat:` commit. Those steps are the one place the build is described; read them, don't improvise one. Where they say `/request-feedback`, do it and drop this task.
 
-4. Invoke the matching skill and follow its instructions **completely**. Do NOT implement the slice manually.
-
-   **Baseline gate** — before touching any code, run `npx @eventmodelers/cli build-baseline check --scope backend`.
-   It compares the board's node hashes of every element of the slice (commands, events, read models,
-   processors, specifications, ...) with what was recorded after the last successful build:
-   - `UNCHANGED` — nothing on the board changed. Do not rebuild or re-diff; run the slice's tests and
-     finish. Only now is "no code changes needed" a valid outcome.
-   - `NO_BASELINE` / `UNKNOWN` — no recorded build, or the board could not be read: do one full
-     field-by-field diff of slice.json against the code (never treat `UNKNOWN` as `UNCHANGED`).
-   - `CHANGED` — it lists the elements that changed, were added or were removed. Diff slice.json
-     against the code for exactly those and fix every drift; leave what matches alone.
-
-   When the checks pass, run `npx @eventmodelers/cli build-baseline record --scope backend` **before
-   committing**, so `ui-baseline.json` is committed with the slice. Never record without having done the
-   work the verdict asked for. Screens and UI prompts are not this kit's business and never trigger a build.
-
-5. **Verify against slice.json**: cross-check the implementation — every command field, event field, and specification in slice.json must appear in the code. No invented fields — if it is not in slice.json, it must not be in the code.
-
-6. Run quality checks: `mix precommit`, then `mix test test/my_app/slices/<slice>/` — slice-scoped tests only, not the full suite.
-
-7. If checks pass, commit all changes with message: `feat: [Slice Name]`.
-
-8. Call `/update-slice-status` to set the slice to `Done` on the board.
+4. Call `/update-slice-status` to set the slice to `Done` on the board.
 
 #### `InProgress`
 Another agent is already building this slice. Say so in your reply and skip — do not build.

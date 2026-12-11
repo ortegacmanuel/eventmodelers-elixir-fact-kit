@@ -1,0 +1,116 @@
+{
+  "chapter": "Lending",
+  "status": "Done",
+  "id": "s1",
+  "title": "Lend book",
+  "sliceType": "STATE_CHANGE",
+  "screens": [
+    {
+      "id": "u1",
+      "title": "Desk",
+      "lane": "Librarian"
+    }
+  ],
+  "commands": [
+    {
+      "id": "c1",
+      "title": "LendBook",
+      "fields": [
+        {
+          "name": "loanId",
+          "type": "UUID",
+          "generated": true
+        },
+        {
+          "name": "bookId",
+          "type": "UUID"
+        },
+        {
+          "name": "note",
+          "type": "String",
+          "optional": true
+        },
+        {
+          "name": "dueOn",
+          "type": "Date"
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "id": "e1",
+      "title": "BookLent",
+      "dependencies": [
+        {
+          "type": "INBOUND",
+          "title": "LendBook",
+          "elementType": "COMMAND"
+        }
+      ],
+      "fields": [
+        {
+          "name": "loanId",
+          "type": "UUID",
+          "idAttribute": true
+        },
+        {
+          "name": "bookId",
+          "type": "UUID",
+          "tag": true
+        },
+        {
+          "name": "dueOn",
+          "type": "Date"
+        }
+      ]
+    }
+  ],
+  "specifications": [
+    {
+      "id": "sp1",
+      "title": "A book is lent",
+      "given": [],
+      "when": [
+        {
+          "type": "COMMAND",
+          "title": "LendBook",
+          "fields": [
+            {
+              "name": "loanId",
+              "example": "l1"
+            },
+            {
+              "name": "bookId",
+              "example": "b1"
+            },
+            {
+              "name": "dueOn",
+              "example": "2026-12-20"
+            }
+          ]
+        }
+      ],
+      "then": [
+        {
+          "type": "EVENT",
+          "title": "BookLent",
+          "fields": [
+            {
+              "name": "loanId",
+              "example": "l1"
+            },
+            {
+              "name": "bookId",
+              "example": "b1"
+            },
+            {
+              "name": "dueOn",
+              "example": "2026-12-20"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

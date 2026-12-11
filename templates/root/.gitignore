@@ -1,60 +1,25 @@
-# The directory Mix will write compiled artifacts to.
-/_build/
-
-# If you run "mix test --cover", coverage assets end up here.
-/cover/
-
-# The directory Mix downloads your dependencies sources to.
-/deps/
-
-# Where 3rd-party dependencies like ExDoc output generated docs.
-/doc/
-
-# Ignore .fetch files in case you like to edit your project deps locally.
-/.fetch
-
-# If the VM crashes, it generates a dump, let's ignore it too.
-erl_crash.dump
-
-# Also ignore archive artifacts (built via "mix archive.build").
-*.ez
-
-# Temporary files, for example, from tests.
-/tmp/
-
-# Ignore package tarball (built via "mix hex.build").
-my_app-*.tar
-
-# Ignore assets that are produced by build tools.
-/priv/static/assets/
-
-# Ignore digested assets cache.
-/priv/static/cache_manifest.json
-
-# In case you use Node.js/npm, you want to ignore these.
-npm-debug.log
-/assets/node_modules/
+# The eventmodelers build kit's lines. The CLI keeps the app's own
+# .gitignore lines (from `mix datumo.new`) after these.
 
 # .build-kit/ is mostly the loop the CLI installs (its JS and node_modules):
-# version only the blueprint, the learnings and the prompts, which are yours.
+# version only the blueprint, the learnings, the prompts and the kit's
+# scripts, which are yours.
 .build-kit/*
 !.build-kit/CLAUDE.md
 !.build-kit/LEARNED.md
 !.build-kit/AGENTS.md
+!.build-kit/access.json
+!.build-kit/screen-brief-example.md
 !.build-kit/lib/
 .build-kit/lib/*
 !.build-kit/lib/*.md
-!.build-kit/lib/check-commit-scope.cjs
+!.build-kit/lib/board.cjs
+!.build-kit/lib/gen-slice.cjs
 !.build-kit/lib/datumo-reference.cjs
-!.build-kit/lib/check-scenarios.cjs
 !.build-kit/lib/scenarios_from_board.exs
-!.build-kit/pending.json
 
-
-# The FACT event store and any other runtime data. Never version controlled:
-# it is environment state, not project state.
+# The FACT event store: environment state, not project state.
 /data/
 
-# eventmodelers credentials (token): never version controlled. The CLI appends
-# this too, but only if the line is missing when it runs.
+# eventmodelers credentials (token): never version controlled.
 .eventmodelers/
