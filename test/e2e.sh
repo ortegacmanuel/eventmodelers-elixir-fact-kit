@@ -23,6 +23,7 @@ mkdir -p .build-kit/lib
 cp -r "$KIT/test/fixtures/lending/." .build-kit/
 cp "$KIT"/templates/build-kit/lib/{board.cjs,gen-slice.cjs,sync-events.cjs,datumo-reference.cjs,scenarios_from_board.exs} .build-kit/lib/
 cat "$KIT/templates/root/.gitignore" >>.gitignore
+echo "<!-- Generated from the slice-state event log. -->" >.build-kit/AGENTS.md
 git add -A && git commit -qm "app and build kit"
 
 # A turn refuses to start on uncommitted files.
@@ -64,6 +65,9 @@ node .build-kit/lib/gen-slice.cjs "Send reminder" --run
 status=$?
 set -e
 [ "$status" -eq 3 ] || { echo "expected exit status 3, got $status"; exit 1; }
+
+# The CLI regenerates AGENTS.md after a turn: the next turn starts anyway.
+echo "- a learning" >>.build-kit/AGENTS.md
 
 build "Overdue loans"      # reads BookLent and ReminderSent, neither built
 build "Send reminder"      # takes ReminderSent over

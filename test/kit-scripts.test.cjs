@@ -379,3 +379,10 @@ test("sync: a stub's events can't be seen: said, and a gap says why it may be on
   assert.deepStrictEqual(stubs, ["Send reminder"]);
   assert.match(gaps[0], /Overdue loans: uses ReminderSent; no slice on the board produces it, as far as the slices that aren't stubs say \(Send reminder\)/);
 });
+
+test("sync: the CLI's AGENTS.md isn't an uncommitted file, wherever git lists it", () => {
+  const { uncommitted } = require(path.join(lib, "sync-events.cjs"));
+  assert.deepStrictEqual(uncommitted(" M .build-kit/AGENTS.md\n"), []);
+  assert.deepStrictEqual(uncommitted(" M .build-kit/AGENTS.md\n?? stray.txt\n"), ["stray.txt"]);
+  assert.deepStrictEqual(uncommitted("?? stray.txt\n M .build-kit/AGENTS.md\n"), ["stray.txt"]);
+});

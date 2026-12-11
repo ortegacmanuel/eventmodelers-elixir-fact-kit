@@ -178,10 +178,13 @@ function defaultBranch() {
   }
 }
 
-function uncommitted() {
-  return git("status", "--porcelain")
+// The files `git status --porcelain` lists, but the CLI's generated
+// `.build-kit/AGENTS.md`: the learnings it regenerates after each turn. The
+// output isn't trimmed: its lines start with a two-letter status.
+function uncommitted(porcelain = execFileSync("git", ["status", "--porcelain"], { encoding: "utf8" })) {
+  return porcelain
     .split("\n")
-    .filter(Boolean)
+    .filter((line) => line.length > 3)
     .map((line) => line.slice(3))
     .filter((file) => file !== ".build-kit/AGENTS.md");
 }
@@ -239,4 +242,4 @@ function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2));
 
-module.exports = { sync, shape, moduleName };
+module.exports = { sync, shape, moduleName, uncommitted };
