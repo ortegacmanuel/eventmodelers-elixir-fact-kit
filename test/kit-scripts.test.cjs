@@ -225,7 +225,7 @@ function genBoard() {
   const slicesDir = path.join(root, ".slices");
   const { jsons, originals } = kitBoard.load(slicesDir);
   const ctx = (model) => ({ jsons, originals, access: kitBoard.accessTable(slicesDir), model });
-  return { jsons, ctx, json: (title) => kitBoard.find(jsons, title) };
+  return { root, jsons, originals, ctx, json: (title) => kitBoard.find(jsons, title) };
 }
 
 const appModel = (slices) => ({ chapters: [{ name: "Lending", slices }] });
@@ -242,52 +242,50 @@ test("gen-slice: a state change, with types, cardinality, tags, generated, optio
   ]]);
 });
 
-test("gen-slice: a view reads what's built, and the rest once its producer is", () => {
+test("gen-slice: a view reads what the model has, produced or in its contract", () => {
   const b = genBoard();
-  const lent = appModel([{ name: "Lend book", produces: [{ name: "BookLent" }] }]);
+  const contract = {
+    chapters: [{
+      name: "Lending",
+      slices: [{ name: "Lend book", produces: [{ name: "BookLent" }] }],
+      events: [{ name: "ReminderSent", module: "App.Slices.SendReminder.ReminderSent" }],
+    }],
+  };
 
-  const view = plan(b.json("Overdue loans"), b.ctx(lent));
+  const view = plan(b.json("Overdue loans"), b.ctx(contract));
   assert.deepStrictEqual(view.calls, [[
-    "datumo.gen.state_view", "Overdue loans", "--chapter", "Lending", "--reads", "BookLent",
+    "datumo.gen.state_view", "Overdue loans", "--chapter", "Lending", "--reads", "BookLent,ReminderSent",
   ]]);
-  assert.deepStrictEqual(view.deferred, ["ReminderSent"]);
 
   // Without the app's model, the board as it is.
   assert.deepStrictEqual(plan(b.json("Overdue loans"), b.ctx(null)).calls[0].slice(-1), ["BookLent,ReminderSent"]);
 
-  // The automation needs its to-do view first…
-  const early = plan(b.json("Send reminder"), b.ctx(lent));
+  // An event the model has neither way is the board's gap, not a wait.
+  const lent = appModel([{ name: "Lend book", produces: [{ name: "BookLent" }] }]);
+  const gap = plan(b.json("Overdue loans"), b.ctx(lent));
+  assert.match(gap.problems[0], /reads ReminderSent, which the model neither produces nor has in its contract/);
+});
+
+test("gen-slice: an automation waits for its to-do view, a slice; then takes its event over", () => {
+  const b = genBoard();
+  const contract = (slices) => ({
+    chapters: [{ name: "Lending", slices, events: [{ name: "ReminderSent", module: "App.Slices.SendReminder.ReminderSent" }] }],
+  });
+
+  const early = plan(b.json("Send reminder"), b.ctx(contract([{ name: "Lend book", produces: [{ name: "BookLent" }] }])));
   assert.strictEqual(early.problems, undefined);
   assert.match(early.waits.join("\n"), /to-do view "Overdue loans" isn't built yet/);
 
-  // …and, once built, hands the view the event it produces.
-  const withView = appModel([
+  const withView = contract([
     { name: "Lend book", produces: [{ name: "BookLent" }] },
-    { name: "Overdue loans", reads: ["BookLent"] },
+    { name: "Overdue loans", reads: ["BookLent", "ReminderSent"] },
   ]);
-  const automation = plan(b.json("Send reminder"), b.ctx(withView));
-  assert.deepStrictEqual(automation.calls, [
-    [
-      "datumo.gen.automation", "Send reminder", "--chapter", "Lending",
-      "--processor", "Reminder sender", "--todo", "Overdue loans",
-      "--command", "SendReminder loan_id:string",
-      "--event", "ReminderSent loan_id:string:tag",
-    ],
-    ["datumo.gen.reads", "Overdue loans", "ReminderSent"],
-  ]);
-  assert.deepStrictEqual(automation.revisit, []);
-});
-
-test("gen-slice: slices built earlier whose scenarios name what this one produces are revisited", () => {
-  const b = genBoard();
-  b.json("Overdue loans").specifications = [
-    { title: "A reminded loan leaves", given: [{ type: "EVENT", title: "ReminderSent" }], then: [] },
-  ];
-  const withView = appModel([
-    { name: "Lend book", produces: [{ name: "BookLent" }] },
-    { name: "Overdue loans", reads: ["BookLent"] },
-  ]);
-  assert.deepStrictEqual(plan(b.json("Send reminder"), b.ctx(withView)).revisit, ["Overdue loans"]);
+  assert.deepStrictEqual(plan(b.json("Send reminder"), b.ctx(withView)).calls, [[
+    "datumo.gen.automation", "Send reminder", "--chapter", "Lending",
+    "--processor", "Reminder sender", "--todo", "Overdue loans",
+    "--command", "SendReminder loan_id:string",
+    "--event", "ReminderSent loan_id:string:tag",
+  ]]);
 });
 
 test("gen-slice: what the generators can't say stops it, every reason given", () => {
@@ -301,5 +299,74 @@ test("gen-slice: what the generators can't say stops it, every reason given", ()
   assert.match(plan(b.json("Lend book"), b.ctx(built)).problems[0], /in the model already/);
 
   const nothing = plan(b.json("Overdue loans"), b.ctx(appModel([])));
-  assert.match(nothing.waits[0], /no slice built yet produces what the view reads/);
+  assert.match(nothing.problems[0], /reads BookLent, ReminderSent, which the model neither produces/);
+});
+
+// sync-events: the board's events into the model's contract.
+const { sync, shape, moduleName } = require(path.join(lib, "sync-events.cjs"));
+
+function syncBoard(statuses) {
+  const b = genBoard();
+  for (const [title, status] of Object.entries(statuses)) b.json(title).status = status;
+  const run = (model) => sync(b.jsons, b.originals, model);
+  return { ...b, run };
+}
+
+test("sync: every event of a slice in Planned or later, by its producer", () => {
+  const b = syncBoard({ "Lend book": "Planned", "Send reminder": "InProgress", "Overdue loans": "Planned", Odd: "Created" });
+  const { declare, gaps, problems } = b.run(appModel([]));
+
+  assert.deepStrictEqual(declare, [
+    { chapter: "Lending", spec: "BookLent loan_id:string book_id:string:tag lent_at:utc_datetime", by: "Lend book", type: "BookLent", again: false },
+    { chapter: "Lending", spec: "ReminderSent loan_id:string:tag", by: "Send reminder", type: "ReminderSent", again: false },
+  ]);
+  assert.deepStrictEqual(gaps, []);
+  // Odd is a draft: its problems aren't the sync's.
+  assert.deepStrictEqual(problems, []);
+});
+
+test("sync: what the model has is left alone; a changed contract is put again", () => {
+  const b = syncBoard({ "Lend book": "Planned", "Send reminder": "Planned", "Overdue loans": "Done" });
+  const model = {
+    chapters: [{
+      name: "Lending",
+      slices: [{ name: "Overdue loans", reads: ["BookLent", "ReminderSent"] }],
+      events: [
+        {
+          name: "BookLent", module: "App.Slices.LendBook.BookLent", tags: ["book"],
+          fields: [{ name: "loan_id", type: "string" }, { name: "book_id", type: "string" }, { name: "lent_at", type: "utc_datetime" }],
+        },
+        { name: "ReminderSent", module: "App.Slices.SendReminder.ReminderSent", tags: [], fields: [{ name: "loan_id", type: "string" }] },
+      ],
+    }],
+  };
+  const { declare } = b.run(model);
+  assert.deepStrictEqual(declare.map((d) => [d.type, d.again]), [["ReminderSent", true]]);
+
+  // Built: its events are the slice's, never the sync's.
+  const built = { chapters: [{ name: "Lending", slices: [{ name: "Lend book", produces: [{ name: "BookLent" }] }] }] };
+  assert.ok(!b.run(built).declare.some((d) => d.type === "BookLent"));
+});
+
+test("sync: an event used whose producer is a draft is a gap, said, not waited on", () => {
+  const b = syncBoard({ "Lend book": "Created", "Send reminder": "Planned", "Overdue loans": "Planned" });
+  const { declare, gaps } = b.run(appModel([]));
+  assert.deepStrictEqual(declare.map((d) => d.type), ["ReminderSent"]);
+  assert.deepStrictEqual(gaps, ["Overdue loans: uses BookLent; Lend book produces it and is Created, not Planned yet"]);
+});
+
+test("sync: the contract another slice's module has is the board's move, said", () => {
+  const b = syncBoard({ "Lend book": "Planned" });
+  const model = { chapters: [{ name: "Lending", slices: [], events: [{ name: "BookLent", module: "App.Slices.Other.BookLent" }] }] };
+  const { declare, problems } = b.run(model);
+  assert.deepStrictEqual(declare, []);
+  assert.match(problems[0], /Lend book: the model's contract has BookLent as App.Slices.Other.BookLent/);
+});
+
+test("sync: the shape of a spec, and a slice's module name", () => {
+  assert.deepStrictEqual(shape("BookAdded book_id:string:tag tags:array:string"), {
+    fields: [{ name: "book_id", type: "string" }, { name: "tags", type: "array:string" }],
+    tags: ["book"],
+  });
+  assert.strictEqual(moduleName("Añadir libro · rápido"), "AnadirLibroRapido");
 });

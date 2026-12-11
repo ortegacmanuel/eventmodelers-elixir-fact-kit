@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # The kit end to end on a small board (test/fixtures/lending): a new Datumo
-# app, the kit's scripts building its three slices in an order that needs the
-# deferred read, the scenarios, and the checks a slice passes before its
-# leaves are written.
+# app, and the kit's scripts building its four slices in REVERSE board order,
+# consumers before their producers, as the runner may pick them. Before each
+# turn sync-events.cjs puts the board's events in the model's contract; the
+# one order left is an automation's to-do view, built before it.
 #
 #   test/e2e.sh [WORKDIR]       DATUMO_NEW="mix datumo.new" by default
 set -euo pipefail
@@ -15,21 +16,47 @@ DATUMO_NEW=${DATUMO_NEW:-mix datumo.new}
 rm -rf "$APP"
 $DATUMO_NEW "$APP" --no-phoenix --install
 cd "$APP"
-git init -q && git add -A && git -c user.name=kit -c user.email=kit@example.com commit -qm app
+git init -q -b master
+git config user.name kit && git config user.email kit@example.com
 
 mkdir -p .build-kit/lib
 cp -r "$KIT/test/fixtures/lending/." .build-kit/
-cp "$KIT"/templates/build-kit/lib/{board.cjs,gen-slice.cjs,datumo-reference.cjs,scenarios_from_board.exs} .build-kit/lib/
+cp "$KIT"/templates/build-kit/lib/{board.cjs,gen-slice.cjs,sync-events.cjs,datumo-reference.cjs,scenarios_from_board.exs} .build-kit/lib/
+cat "$KIT/templates/root/.gitignore" >>.gitignore
+git add -A && git commit -qm "app and build kit"
+
+# A turn refuses to start on uncommitted files.
+touch stray.txt
+set +e
+node .build-kit/lib/sync-events.cjs --run 2>"$WORK/err.txt"
+status=$?
+set -e
+rm stray.txt
+[ "$status" -eq 2 ] && grep -q "stray.txt" "$WORK/err.txt" || { echo "expected exit status 2 naming stray.txt, got $status"; exit 1; }
+rm "$WORK/err.txt"
+
+turn() {
+  node .build-kit/lib/sync-events.cjs --run >"$WORK/sync.txt"
+  cat "$WORK/sync.txt"
+  grep -q "^default branch: master$" "$WORK/sync.txt"
+  if grep -q "^gap: \|^board: " "$WORK/sync.txt"; then echo "the board has gaps"; exit 1; fi
+  rm "$WORK/sync.txt"
+}
 
 build() {
-  local out revisit
-  out=$(node .build-kit/lib/gen-slice.cjs "$1" --run)
-  echo "$out"
-  revisit=$(echo "$out" | sed -n 's/^# \(.*\): its scenarios name.*/\1/p')
-  local titles=("$1")
-  while IFS= read -r t; do [ -n "$t" ] && titles+=("$t"); done <<<"$revisit"
-  mix run --no-start .build-kit/lib/scenarios_from_board.exs "${titles[@]}" --write || true
+  turn
+  node .build-kit/lib/gen-slice.cjs "$1" --run
+  # A fixture slice without scenarios is the one failure allowed.
+  mix run --no-start .build-kit/lib/scenarios_from_board.exs "$1" --write 2>"$WORK/err.txt" ||
+    grep -q "no scenarios on the board" "$WORK/err.txt" || { cat "$WORK/err.txt"; exit 1; }
+  mix compile --warnings-as-errors
+  git add -A && git commit -qm "scaffold: $1"
 }
+
+# The first turn puts every event in the contract.
+turn
+git log --format=%s -1 | grep -q "^contract: 3 event(s) from the board$"
+grep -q "event Slices.AddBook.BookAdded" lib/shop/model.ex
 
 # An automation before its to-do view: put back for later (exit status 3).
 set +e
@@ -38,19 +65,20 @@ status=$?
 set -e
 [ "$status" -eq 3 ] || { echo "expected exit status 3, got $status"; exit 1; }
 
-build "Lend book"
-build "Overdue loans"      # reads BookLent now, ReminderSent later
-build "Send reminder"      # gen.reads hands the view ReminderSent
+build "Overdue loans"      # reads BookLent and ReminderSent, neither built
+build "Send reminder"      # takes ReminderSent over
+build "Lend book"          # its scenario is given BookAdded, not built
+build "Add book"           # takes BookAdded over: the contract is empty
 
+if grep -q "^    event " lib/shop/model.ex; then echo "events left in the contract"; exit 1; fi
 grep -q "Slices.SendReminder.ReminderSent" lib/shop/model.ex
-mix compile --warnings-as-errors
 mix format --check-formatted
 mix datumo.leaves "Lend book" >leaves.txt && grep -q "LendBook.generated/1" leaves.txt
 mix datumo.leaves "Send reminder" >leaves.txt && grep -q "Processor.work/1" leaves.txt
 rm leaves.txt
 
 # The model against the board.
-node .build-kit/lib/datumo-reference.cjs --include "Lend book" --include "Overdue loans" --include "Send reminder"
+node .build-kit/lib/datumo-reference.cjs --include "Add book" --include "Lend book" --include "Overdue loans" --include "Send reminder"
 mix datumo.validate --reference .build-kit/model.json
 
-echo "e2e: the kit built the board's three slices"
+echo "e2e: the kit built the board's four slices in reverse order"

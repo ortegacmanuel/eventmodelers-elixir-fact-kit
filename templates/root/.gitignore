@@ -15,6 +15,7 @@
 !.build-kit/lib/*.md
 !.build-kit/lib/board.cjs
 !.build-kit/lib/gen-slice.cjs
+!.build-kit/lib/sync-events.cjs
 !.build-kit/lib/datumo-reference.cjs
 !.build-kit/lib/scenarios_from_board.exs
 

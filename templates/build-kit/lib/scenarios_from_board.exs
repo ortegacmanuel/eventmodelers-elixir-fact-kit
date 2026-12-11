@@ -31,9 +31,10 @@
 #     a scenario that expects nothing of a one-row view expects nil.
 #
 # Without `--write` it prints the file. Anything it can't place (a field the
-# struct doesn't have) is said on stderr. A scenario naming an event no slice
-# produces yet is left out ("waiting:" on stderr) until its producer is built
-# and this runs again.
+# struct doesn't have) is said on stderr. An event of the model's contract
+# (`sync-events.cjs` puts the board's there) is used like a produced one; a
+# scenario naming an event the model has neither way is a gap in the board
+# (`gap:` on stderr, exit status 1): nothing is written.
 
 defmodule ScenariosFromBoard do
   @slices_dir ".build-kit/.slices"
@@ -49,7 +50,7 @@ defmodule ScenariosFromBoard do
       app: app,
       slices: slices,
       jsons: jsons,
-      events: for(s <- slices, e <- s.produces, e.module, into: %{}, do: {e.name, e.module}),
+      events: events(model_module.__datumo_model__(), slices),
       fields: field_defs(jsons),
       write?: "--write" in flags
     }
@@ -72,8 +73,19 @@ defmodule ScenariosFromBoard do
     if failed != [] and "--all" not in flags, do: System.halt(1)
   end
 
-  # The events a board scenario names, given or expected, that no slice of
-  # the model produces.
+  # The modules of the model's events: produced by a slice, or in its
+  # contract (`event` in a chapter, Datumo 0.7.36).
+  defp events(model, slices) do
+    contract =
+      if function_exported?(Datumo.Model, :contract_events, 1),
+        do: for({_, e} <- Datumo.Model.contract_events(model), e.module, do: {e.name, e.module}),
+        else: []
+
+    Map.new(contract ++ for(s <- slices, e <- s.produces, e.module, do: {e.name, e.module}))
+  end
+
+  # The events a board scenario names, given or expected, that the model
+  # doesn't have.
   defp unbuilt(spec, known) do
     for key <- ["given", "then"],
         element <- spec[key] || [],
@@ -94,25 +106,24 @@ defmodule ScenariosFromBoard do
 
     ctx = Map.merge(base, %{slice: slice, board: board, aliases: MapSet.new(), warnings: []})
 
-    # A scenario with an event no slice produces yet waits for it: left out
-    # until its producer is built, and this runs again (a view and the
-    # automation it's the to-do of may need each other).
+    # Every event a scenario names is the model's, produced or in its
+    # contract; one that isn't is the board's gap, never a wait.
     known = MapSet.new(Map.keys(base.events) ++ Enum.map(slice.produces, & &1.name))
+    specs = board["specifications"] || []
 
-    {specs, waiting} =
-      (board["specifications"] || [])
-      |> Enum.map(fn spec -> {spec, unbuilt(spec, known)} end)
-      |> Enum.split_with(fn {_, missing} -> missing == [] end)
+    gaps =
+      for spec <- specs, missing = unbuilt(spec, known), missing != [] do
+        "gap: #{title}: #{inspect(spec["title"])} names #{Enum.join(missing, ", ")}, " <>
+          "which the model neither produces nor has in its contract"
+      end
 
-    for {spec, missing} <- waiting do
-      IO.puts(:stderr, "waiting: #{title}: #{inspect(spec["title"])} waits for #{Enum.join(missing, ", ")}")
+    if gaps != [] do
+      Enum.each(gaps, &IO.puts(:stderr, &1))
+      throw({:skip, "scenarios name events the model doesn't have (gap: above)"})
     end
 
-    {scenarios, ctx} = Enum.map_reduce(Enum.map(specs, &elem(&1, 0)), ctx, &scenario/2)
-
-    if scenarios == [] do
-      throw({:skip, if(waiting == [], do: "no scenarios on the board", else: "every scenario waits for an event not built yet")})
-    end
+    {scenarios, ctx} = Enum.map_reduce(specs, ctx, &scenario/2)
+    if scenarios == [], do: throw({:skip, "no scenarios on the board"})
 
     {module, file} = target(slice, base.slices)
     source = render(module, title, scenarios, ctx.aliases)

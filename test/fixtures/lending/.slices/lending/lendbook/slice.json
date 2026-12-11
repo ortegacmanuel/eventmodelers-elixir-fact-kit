@@ -69,8 +69,23 @@
   "specifications": [
     {
       "id": "sp1",
-      "title": "A book is lent",
-      "given": [],
+      "title": "An added book is lent",
+      "given": [
+        {
+          "type": "EVENT",
+          "title": "BookAdded",
+          "fields": [
+            {
+              "name": "bookId",
+              "example": "b1"
+            },
+            {
+              "name": "title",
+              "example": "Dune"
+            }
+          ]
+        }
+      ],
       "when": [
         {
           "type": "COMMAND",

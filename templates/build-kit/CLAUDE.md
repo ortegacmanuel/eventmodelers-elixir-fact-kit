@@ -44,10 +44,13 @@ code you get:
 - **Who may call it.** The actor lane its screen sits in, through
   `.build-kit/access.json` (`{"Librarian": "librarian"}`): the lane's label →
   the access name in the model. A lane missing from it is the person's to add.
-- **Order.** A view reads only events a built slice produces; the rest wait
-  until their producer is built (`gen.reads`). A scenario naming an event no
-  slice produces yet waits too, and comes back when it is built: the loop
-  translates the scenarios of every slice `gen-slice.cjs` says to revisit.
+- **Order.** None, for events: before each turn `sync-events.cjs` puts
+  every event of a slice in Planned or later in the model's contract (an
+  `event` in its chapter, its module in its producer's folder), so views read
+  them and scenarios are given them before their producer is built; the
+  producer takes them over. An event used but not produced by any slice in
+  Planned or later is a gap in the board: ask. The one order left is a
+  slice's: an automation's to-do view is built before the automation.
 
 ## The model against the board
 

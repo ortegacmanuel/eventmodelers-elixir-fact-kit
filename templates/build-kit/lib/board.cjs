@@ -4,7 +4,9 @@
 // any of this; the kit translates it.
 
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
+const { execFileSync } = require("child_process");
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const byTitle = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -122,7 +124,20 @@ function laneAccess(json, access) {
   return { lane };
 }
 
+// The app's model as JSON (`mix datumo.model`, run in the app). To a file:
+// compiling prints on stdout too.
+function appModel() {
+  const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "kit-model-")), "model.json");
+  try {
+    execFileSync("mix", ["datumo.model", "--output", out], { stdio: ["ignore", "ignore", "inherit"] });
+    return JSON.parse(fs.readFileSync(out, "utf8"));
+  } finally {
+    fs.rmSync(path.dirname(out), { recursive: true, force: true });
+  }
+}
+
 module.exports = {
+  appModel,
   list,
   byTitle,
   sliceFiles,

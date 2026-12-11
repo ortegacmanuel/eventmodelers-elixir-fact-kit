@@ -1,0 +1,93 @@
+{
+  "chapter": "Lending",
+  "status": "Done",
+  "id": "s0",
+  "title": "Add book",
+  "sliceType": "STATE_CHANGE",
+  "screens": [
+    {
+      "id": "u0",
+      "title": "Catalogue desk",
+      "lane": "Librarian"
+    }
+  ],
+  "commands": [
+    {
+      "id": "c0",
+      "title": "AddBook",
+      "fields": [
+        {
+          "name": "bookId",
+          "type": "UUID"
+        },
+        {
+          "name": "title",
+          "type": "String"
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "id": "e0",
+      "title": "BookAdded",
+      "dependencies": [
+        {
+          "type": "INBOUND",
+          "title": "AddBook",
+          "elementType": "COMMAND"
+        }
+      ],
+      "fields": [
+        {
+          "name": "bookId",
+          "type": "UUID",
+          "tag": true
+        },
+        {
+          "name": "title",
+          "type": "String"
+        }
+      ]
+    }
+  ],
+  "specifications": [
+    {
+      "id": "sp0",
+      "title": "A book is added",
+      "given": [],
+      "when": [
+        {
+          "type": "COMMAND",
+          "title": "AddBook",
+          "fields": [
+            {
+              "name": "bookId",
+              "example": "b1"
+            },
+            {
+              "name": "title",
+              "example": "Dune"
+            }
+          ]
+        }
+      ],
+      "then": [
+        {
+          "type": "EVENT",
+          "title": "BookAdded",
+          "fields": [
+            {
+              "name": "bookId",
+              "example": "b1"
+            },
+            {
+              "name": "title",
+              "example": "Dune"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

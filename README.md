@@ -21,7 +21,7 @@ run against it.
 The app first, then the kit inside it:
 
 ```bash
-mix archive.install hex datumo_new      # 0.7.34 or later
+mix archive.install hex datumo_new      # 0.7.36 or later
 mix datumo.new library --install        # --no-phoenix: no web layer, no screens
 cd library
 npx @eventmodelers/cli init --stack elixir-fact \
@@ -34,13 +34,16 @@ only its own files; its `.gitignore` lines are merged with the app's.
 
 Then tell the kit who may call what: `.build-kit/access.json` maps each actor
 lane on the board to an access name in the model (`{"Librarian":
-"librarian"}`). And mark slices `Planned` on the board.
+"librarian"}`). **Commit the install** (`git add -A && git commit -m "build
+kit"`): a build turn refuses to start on uncommitted files, since a slice's
+commit may touch only its own folder. And mark slices `Planned` on the board.
 
 ## What it installs
 
 | | |
 |---|---|
 | `.build-kit/lib/gen-slice.cjs` | a board slice as the `mix datumo.gen.*` calls that add it: names, field types, tags, generated and optional fields, access, a view's reads, an automation's processor and to-do view |
+| `.build-kit/lib/sync-events.cjs` | the board's events into the model's contract before each turn: every event of a slice in Planned or later, in its chapter, its module in its producer's folder; gaps in the committed design said |
 | `.build-kit/lib/scenarios_from_board.exs` | a slice's board scenarios as its `scenarios.ex`, example values cast to each field's type |
 | `.build-kit/lib/datumo-reference.cjs` | the board's built slices as a Datumo reference model (`.build-kit/model.json`), which `mix datumo.validate` compares with the model in code |
 | `.build-kit/lib/board.cjs` | the board's notions both scripts share |
@@ -56,6 +59,8 @@ How a slice is built is Datumo's, for the version in the app's `mix.lock`:
 
 For a Planned slice the loop runs `backend-prompt.md`:
 
+0. `node .build-kit/lib/sync-events.cjs --run` — the contract: the board's
+   events the model doesn't have yet, committed as `contract: …`.
 1. `node .build-kit/lib/gen-slice.cjs "<Slice>" --run` — the generators add
    the slice to the model and write its modules, leaves as stubs. What the
    board doesn't say clearly enough stops it, and the agent asks on the
@@ -68,11 +73,15 @@ For a Planned slice the loop runs `backend-prompt.md`:
    leaf is unwritten, and nothing outside the slice's folder changed (the
    model and the scenarios are the person's). Committed as `feat: <Slice>`.
 
-**Order.** A view reads only events some built slice produces, and an
-automation needs its to-do view. `gen-slice.cjs` reads the app's model: a
-view's read of an unbuilt event is added when its producer is built (`mix
-datumo.gen.reads`), a scenario naming an unbuilt event waits until then, and
-a slice that needs another first is put back for later. A slice changed on
+**Order.** The runner picks Planned slices in its own order, and that's
+fine: slices are coupled only by their events, and the sync puts every
+event of the committed design in the model before each turn (Datumo's
+contract: an `event` in a chapter, no slice producing it yet). A view reads
+it and a scenario is given it before its producer is built; the producer
+takes it over, same module. An event a Planned slice uses that no slice in
+Planned or later produces is a gap in the board, and the agent asks. The one
+order left: an automation needs its to-do view, a slice, built first; it's
+put back for later. A slice changed on
 the board after it was built goes through Datumo's change generators
 (`gen.fields`, `gen.event`, `gen.reads`); a change to a deployed event is the
 person's to decide.

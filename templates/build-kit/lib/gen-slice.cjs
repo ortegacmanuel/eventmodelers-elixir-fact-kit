@@ -12,18 +12,18 @@
 // shell), `--json` prints them as JSON.
 //
 // The app's model (`mix datumo.model`, run here; `--model file.json` to give
-// it) says what's built. A view's read of an event no slice produces yet is
-// left out, and added when its producer is built: a view and an automation
-// may need each other (the automation's to-do view reads the event it
-// produces). Without the model (`--no-model`), the calls take the board as
-// it is. The slices built before this one whose board scenarios name an
-// event it produces are listed (`revisit`): their scenarios waited for it.
+// it) says what's there: the events slices produce and the events of the
+// contract (`sync-events.cjs` puts the board's in the model before each
+// build), so a view reads what it reads whatever the order slices are built
+// in. A read of an event the model has neither way is a gap in the board's
+// committed design. Without the model (`--no-model`), the calls take the
+// board as it is.
 //
 // Deterministic: the same slice.json gives the same call. Whatever the call
 // can't say faithfully stops it (exit status 1, every reason on stderr) instead
-// of being guessed: the loop asks on the board. A slice that needs another
-// built first (its to-do view, or any producer of what a view reads) exits
-// with status 3: the loop puts it back for later.
+// of being guessed: the loop asks on the board. An automation whose to-do
+// view isn't built yet exits with status 3: the view is a slice, not an
+// event, and comes first; the loop puts the automation back for later.
 //
 // The board's notions, as Datumo's generators take them:
 //
@@ -45,8 +45,6 @@
 //   * access: the screen's actor lane through `.build-kit/access.json`.
 
 const fs = require("fs");
-const os = require("os");
-const path = require("path");
 const { execFileSync } = require("child_process");
 const board = require("./board.cjs");
 const { list, inbound, snake } = board;
@@ -72,15 +70,19 @@ const TYPES = {
   Custom: "map",
 };
 
-// The app model's slices by name, and the events they produce.
+// The app model's slices by name, and the events it has: produced by a
+// slice, in the contract (an `event` in a chapter), produced elsewhere or
+// retired.
 function built(model) {
   const slices = new Map();
+  const available = new Set([...list(model && model.produced_elsewhere)]);
+  for (const r of list(model && model.retired)) available.add(r.type || r.name);
   for (const chapter of list(model && model.chapters)) {
     for (const slice of list(chapter.slices)) slices.set(slice.name, slice);
+    for (const e of list(chapter.events)) available.add(e.name);
   }
-  const produced = new Set();
-  for (const slice of slices.values()) for (const e of list(slice.produces)) produced.add(e.name);
-  return { slices, produced };
+  for (const slice of slices.values()) for (const e of list(slice.produces)) available.add(e.name);
+  return { slices, available };
 }
 
 // A view's reads, as the board has them: its read model's INBOUND events
@@ -96,7 +98,7 @@ function boardReads(json, originals) {
   return { readModel, reads: [...new Set(reads)].sort(board.byTitle) };
 }
 
-// The calls for `json`: `{calls, deferred}`, or `{problems}`. `model` is the
+// The calls for `json`: `{calls}`, `{waits}` or `{problems}`. `model` is the
 // app's (`mix datumo.model`), or null to take the board as it is.
 function plan(json, { jsons = [json], originals, access, model = null }) {
   const app = model && built(model);
@@ -106,34 +108,45 @@ function plan(json, { jsons = [json], originals, access, model = null }) {
 
   const result = call(json, { originals, access, app });
   if (result.problems || result.waits) return result;
+  return { calls: [result.args] };
+}
 
-  const calls = [result.args];
-  const revisit = [];
-  // Views built before this slice that read, on the board, what it produces;
-  // and slices built before it whose board scenarios name what it produces:
-  // their scenarios waited for it (`scenarios_from_board.exs`).
-  if (app) {
-    const produces = new Set(board.producedEvents(json).map((e) => e.title));
-    for (const other of jsons) {
-      if (other === json || other.title === json.title || !app.slices.has(other.title)) continue;
-      const named = list(other.specifications).some((spec) =>
-        ["given", "then"].some((key) =>
-          list(spec[key]).some((e) => e.type === "EVENT" && produces.has(e.title))
-        )
-      );
-      if (named && !revisit.includes(other.title)) revisit.push(other.title);
-    }
-    for (const other of jsons) {
-      if (other.sliceType !== "STATE_VIEW" || other === json) continue;
-      const slice = app.slices.get(other.title);
-      if (!slice) continue;
-      const have = new Set(list(slice.reads));
-      for (const event of boardReads(other, originals).reads) {
-        if (produces.has(event) && !have.has(event)) calls.push(["datumo.gen.reads", other.title, event]);
-      }
-    }
+// A board field as a generator's `name:type[:mark]`, or null (said).
+function fieldSpec(f, role, say) {
+  const name = snake(f.name || "");
+  if (!FIELD.test(name)) {
+    say(`${role}: field ${JSON.stringify(f.name)} isn't a field name once in snake case (${name})`);
+    return null;
   }
-  return { calls, deferred: result.deferred || [], revisit };
+
+  let type = list(f.subfields).length > 0 ? "map" : TYPES[f.type];
+  if (!type) {
+    say(`${role}: field ${f.name} has the type ${JSON.stringify(f.type)}, which the kit doesn't map`);
+    return null;
+  }
+  if (f.cardinality === "List") type = `array:${type}`;
+
+  const marks = [];
+  if (role.startsWith("event") && (f.idAttribute === true || f.tag === true)) marks.push("tag");
+  if (role.startsWith("command") && f.generated === true) marks.push("generated");
+  if (role.startsWith("command") && f.optional === true) marks.push("optional");
+  return [name, type, ...marks].join(":");
+}
+
+// A board command or event as a generator's `Module field:type…`.
+function elementSpec(e, role, originals, say) {
+  const source = e.elementCopy === true ? originals.get(e.id) || e : e;
+  if (!MODULE.test(e.title || "")) {
+    say(
+      `${role} ${JSON.stringify(e.title)} isn't a module name (LendBook): the generators take the ` +
+        `board's title as the module${role.startsWith("event") ? " and the event's type" : ""}`
+    );
+  }
+  if (role.startsWith("event") && board.aliases(source).size > 0) {
+    say(`${role} ${e.title}: a tag named otherwise than its field (\`tag x: y\`) isn't a generator's yet`);
+  }
+  const fields = list(source.fields).map((f) => fieldSpec(f, `${role} ${e.title}`, say));
+  return [e.title, ...fields].join(" ");
 }
 
 // The generator call for `json`, or `{problems}`.
@@ -145,42 +158,7 @@ function call(json, { originals, access, app = null }) {
   const wait = (message) => waits.push(message);
   const chapter = json.chapter || json.context;
   if (!chapter) say("the slice has no chapter");
-
-  const field = (f, role) => {
-    const name = snake(f.name || "");
-    if (!FIELD.test(name)) {
-      say(`${role}: field ${JSON.stringify(f.name)} isn't a field name once in snake case (${name})`);
-      return null;
-    }
-
-    let type = list(f.subfields).length > 0 ? "map" : TYPES[f.type];
-    if (!type) {
-      say(`${role}: field ${f.name} has the type ${JSON.stringify(f.type)}, which the kit doesn't map`);
-      return null;
-    }
-    if (f.cardinality === "List") type = `array:${type}`;
-
-    const marks = [];
-    if (role.startsWith("event") && (f.idAttribute === true || f.tag === true)) marks.push("tag");
-    if (role.startsWith("command") && f.generated === true) marks.push("generated");
-    if (role.startsWith("command") && f.optional === true) marks.push("optional");
-    return [name, type, ...marks].join(":");
-  };
-
-  const element = (e, role) => {
-    const source = e.elementCopy === true ? originals.get(e.id) || e : e;
-    if (!MODULE.test(e.title || "")) {
-      say(
-        `${role} ${JSON.stringify(e.title)} isn't a module name (LendBook): the generators take the ` +
-          `board's title as the module${role.startsWith("event") ? " and the event's type" : ""}`
-      );
-    }
-    if (role.startsWith("event") && board.aliases(source).size > 0) {
-      say(`${role} ${e.title}: a tag named otherwise than its field (\`tag x: y\`) isn't a generator's yet`);
-    }
-    const fields = list(source.fields).map((f) => field(f, `${role} ${e.title}`));
-    return [e.title, ...fields].join(" ");
-  };
+  const element = (e, role) => elementSpec(e, role, originals, say);
 
   const decision = () => {
     const commands = list(json.commands);
@@ -207,7 +185,6 @@ function call(json, { originals, access, app = null }) {
   };
 
   let args;
-  let deferred = [];
   switch (json.sliceType) {
     case "STATE_CHANGE":
       args = ["datumo.gen.state_change", json.title, "--chapter", chapter, ...decision(), ...accessArgs()];
@@ -220,15 +197,16 @@ function call(json, { originals, access, app = null }) {
         break;
       }
       if (all.length === 0) say(`the read model ${readModel.title} reads no event (no INBOUND event)`);
-      let reads = all;
       if (app) {
-        reads = all.filter((e) => app.produced.has(e));
-        deferred = all.filter((e) => !app.produced.has(e));
-        if (all.length > 0 && reads.length === 0) {
-          wait(`no slice built yet produces what the view reads (${all.join(", ")})`);
+        const missing = all.filter((e) => !app.available.has(e));
+        if (missing.length > 0) {
+          say(
+            `the view reads ${missing.join(", ")}, which the model neither produces nor has in its ` +
+              "contract: run sync-events.cjs; if it reports a gap, the slice producing it isn't Planned yet"
+          );
         }
       }
-      args = ["datumo.gen.state_view", json.title, "--chapter", chapter, "--reads", reads.join(",")];
+      args = ["datumo.gen.state_view", json.title, "--chapter", chapter, "--reads", all.join(",")];
       if (readModel.title !== json.title) args.push("--name", readModel.title);
       args.push(...accessArgs());
       break;
@@ -263,7 +241,7 @@ function call(json, { originals, access, app = null }) {
   }
 
   if (problems.length > 0) return { problems };
-  return waits.length > 0 ? { waits } : { args, deferred };
+  return waits.length > 0 ? { waits } : { args };
 }
 
 // Shell words, for printing.
@@ -293,13 +271,7 @@ function main(argv) {
 
   let model = null;
   if (modelFile) model = JSON.parse(fs.readFileSync(modelFile, "utf8"));
-  else if (!flags.has("--no-model")) {
-    // To a file: compiling prints on stdout too.
-    const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gen-slice-")), "model.json");
-    execFileSync("mix", ["datumo.model", "--output", out], { stdio: ["ignore", "ignore", "inherit"] });
-    model = JSON.parse(fs.readFileSync(out, "utf8"));
-    fs.rmSync(path.dirname(out), { recursive: true, force: true });
-  }
+  else if (!flags.has("--no-model")) model = board.appModel();
 
   const result = plan(json, { jsons, originals, access: board.accessTable(slicesDir), model });
   if (result.problems) {
@@ -314,13 +286,9 @@ function main(argv) {
   }
 
   if (flags.has("--json")) {
-    console.log(
-      JSON.stringify({ calls: result.calls.map((c) => ["mix", ...c]), deferred: result.deferred, revisit: result.revisit })
-    );
+    console.log(JSON.stringify({ calls: result.calls.map((c) => ["mix", ...c]) }));
   } else {
     for (const c of result.calls) console.log(["mix", ...c].map(quote).join(" "));
-    for (const e of result.deferred) console.log(`# ${e}: read once the slice producing it is built`);
-    for (const t of result.revisit) console.log(`# ${t}: its scenarios name what this slice produces: translate them again`);
   }
 
   if (flags.has("--run")) {
@@ -337,4 +305,4 @@ function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2));
 
-module.exports = { call, plan };
+module.exports = { call, plan, elementSpec, built, boardReads };

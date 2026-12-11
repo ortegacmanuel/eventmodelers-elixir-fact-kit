@@ -21,10 +21,13 @@ domain (steps below). A **Waiting** slice is the second pass: its domain is
 already built and committed, and what it waits for is its screen — follow
 **The screen pass** further down instead of steps 7–13.
 
-0. Do not read the entire code base. Focus on the tasks in this description.
+0. **The contract first**: `node .build-kit/lib/sync-events.cjs --run`. It puts the events of every board slice in Planned or later in the model's contract, so every event a slice uses exists whatever the order slices are built in, and commits them as `contract: …` (its own commit, not yours). Its first line names the **default branch**: where slices start from and merge back into. Then:
+   - exit status 2 lists uncommitted files: the kit install wasn't committed, or an earlier turn left work behind. Don't commit or discard them yourself: say which files, record no status, and stop.
+   - a `gap: <your slice>: …` or `board: <your slice>: …` line is a hole in the committed design (an event your slice uses whose producer isn't Planned yet, or one the generators can't take): `/request-feedback` with the lines, and stop (**Escalating Ambiguity**). Lines naming other slices aren't yours.
+   - Do not read the entire code base. Focus on the tasks in this description.
 1. Read `.build-kit/.slices/current_context.json` to find the active context name, then read `.build-kit/.slices/<contextName>/index.json`.
 2. Read `.build-kit/AGENTS.md` **if it exists** — the project's accumulated learnings, generated from what earlier builds recorded. If the slice's `slice.json` has a `lastAttempt`, an earlier attempt at it failed: read its `reason`, `lastReply`, `branch` and `changed`, and do not repeat what failed.
-3. Make sure you are on the right branch "feature/<slicename>", if unsure, start from main.
+3. Make sure you are on the right branch "feature/<slicename>", if unsure, start from the default branch (step 0).
 4. Your slice is the one the task request names (the run loop picked it); it becomes your PRD. The run loop has already claimed it — its status is "InProgress" in index.json and on the board. Build that slice and do not call `update-slice-status`: the run loop owns the slice's status on the board.
    **IMPORTANT: Only work on the slice named in the task request. Never switch to another slice, whatever its status. If the task request names no slice and no slice has status "Planned" in the current context, reply with:**
    <promise>NO_TASKS</promise> and stop immediately. Do not work on other slices and do not switch to another context.
@@ -32,28 +35,25 @@ already built and committed, and what it waits for is its screen — follow
 6. A slice can define additional prompts as codegen/backendPrompt. They are hints for the leaves you write (step 10), never a reason to write anything else.
 7. Read `deps/datumo/usage-rules.md` before your first leaf, and **Who writes what** below. The generators write the slice; you write only its leaves.
 8. **Baseline gate** — `npx @eventmodelers/cli build-baseline check --scope backend`:
-   - `UNCHANGED` — nothing on the board changed since the last build: run `mix datumo.done "<Slice title>"`; done → step 13.
+   - `UNCHANGED` — nothing on the board changed since the last build: run `mix datumo.done "<Slice title>"`; done → step 12.
    - `NO_BASELINE` / `UNKNOWN` — a new slice, or the board couldn't be read: step 9 (it tells a slice already in the model from a new one).
    - `CHANGED` — it lists what changed: **A changed slice** below, then step 10.
 9. **Generate the slice** (a new one):
-   1. `node .build-kit/lib/gen-slice.cjs "<Slice title>" --run`. It reads the app's model, prints the `mix datumo.gen.*` calls it makes and runs them. Lines starting `#` are expected:
-      - `# <Event>: read once …` — a read the view gets when the slice producing it is built;
-      - `# <Other slice>: its scenarios name what this slice produces …` — remember those titles (**revisit**).
+   1. `node .build-kit/lib/gen-slice.cjs "<Slice title>" --run`. It reads the app's model, prints the `mix datumo.gen.*` calls it makes and runs them. An event of the model's contract that this slice produces is taken over: same module, same file.
       Exit status 1 lists, on stderr, what the generators can't build as the board has it (a title that isn't a module name, a type the kit doesn't map, a lane missing from `.build-kit/access.json`, …). Each one is the board's or the person's to fix: `/request-feedback` with the list, and stop (**Escalating Ambiguity**). Never write the slice by hand instead, and never edit `.build-kit/access.json` yourself.
-      Exit status 3: another slice comes first (the automation's to-do view, or a slice producing what the view reads). Nothing is wrong: record no status, say which slice it waits for, and stop. The run loop puts the slice back.
-   2. The scenarios: `mix run --no-start .build-kit/lib/scenarios_from_board.exs "<Slice title>" "<each revisit title>" --write`. Lines starting `waiting:` are scenarios that name an event no slice produces yet: they come back when it is built. A `warning:` (a field the code doesn't have, an error without an atom) and «no scenarios on the board» are the board's to fix: `/request-feedback`, and stop.
+      Exit status 3: an automation whose to-do view isn't built yet: the view is a slice, not an event, so it comes first. Nothing is wrong: record no status, say which view it waits for, and stop. The run loop puts the slice back.
+   2. The scenarios: `mix run --no-start .build-kit/lib/scenarios_from_board.exs "<Slice title>" --write`. A `gap:` (a scenario naming an event the model doesn't have), a `warning:` (a field the code doesn't have, an error without an atom) and «no scenarios on the board» are the board's to fix: `/request-feedback`, and stop.
    3. `mix compile --warnings-as-errors`, then commit everything as `scaffold: [Slice Name]`, and note the commit (`git rev-parse HEAD`): it's `<scaffold>` below.
 10. **Write the leaves** of the slice:
     1. `mix datumo.leaves "<Slice title>" --json` lists them: each function, its file and line. Write those bodies and nothing else: no new function outside a leaf's own module, no other file, not the model, not `scenarios.ex`. A helper that several leaves share goes in its own module in the slice's folder (`usage-rules/slices.md`).
     2. `mix datumo.done "<Slice title>" --since <scaffold>` until it says done. It runs the slice's scenarios: they are the spec, the person's. Make them pass; never edit one. A scenario that can't pass as written (it contradicts another, or expects what the board doesn't model) is a decision: `/request-feedback`, and stop.
     3. Commit as `feat: [Slice Name]`.
-11. **The slices this one touched.** Each **revisit** slice, and each view a `mix datumo.gen.reads` call gave a new read: `mix datumo.leaves "<that slice>"`; if any, write them, then `mix datumo.done "<that slice>" --since HEAD` and commit as `feat: [That slice] · <Event>`. One commit per slice: `done --since` allows changes in one slice's folder only.
-12. If the slice has `screens`, write the **screen brief** at `docs/screens/<slice>.md` using the template in `.build-kit/CLAUDE.md`, and commit it with the slice. It is the handover to the screen pass: there is no `ui-contract` step in this kit.
-13. Quality: `mix compile --warnings-as-errors`, `mix format --check-formatted`, `mix test`, and `mix datumo.check`. Never commit with any of them red. Then `npx @eventmodelers/cli build-baseline record --scope backend`, committed with the slice, and merge back to main as FF merge (update first).
-14. Record the outcome with `npx @eventmodelers/cli slice-status Done` (or `<status>` when the task has a `Target status: <status>` line — record exactly that, it overrides everything below) — not by editing index.json, and do not call `update-slice-status`: the run loop pushes the status to the board when your turn ends. When `handover` is on (the task's `Handover: on` line), the slice has `screens` and the app has Phoenix, the status to record is `Waiting`, not `Done`: its screen is built in the second pass. Otherwise record `Done`. A slice you could not finish needs no status: leave it as it is and the run loop discards the attempt. Do not make a separate commit for the status.
-15. Record any reusable learning you have not recorded yet (see **Recording Learnings**).
-16. If an entry in `.build-kit/AGENTS.md` turned out wrong or obsolete, retract it (see **Recording Learnings**).
-17. Finish the iteration.
+11. If the slice has `screens`, write the **screen brief** at `docs/screens/<slice>.md` using the template in `.build-kit/CLAUDE.md`, and commit it with the slice. It is the handover to the screen pass: there is no `ui-contract` step in this kit.
+12. Quality: `mix compile --warnings-as-errors`, `mix format --check-formatted`, `mix test`, and `mix datumo.check`. Never commit with any of them red. Then `npx @eventmodelers/cli build-baseline record --scope backend`, committed with the slice, and merge back to the default branch (step 0) as FF merge (update first).
+13. Record the outcome with `npx @eventmodelers/cli slice-status Done` (or `<status>` when the task has a `Target status: <status>` line — record exactly that, it overrides everything below) — not by editing index.json, and do not call `update-slice-status`: the run loop pushes the status to the board when your turn ends. When `handover` is on (the task's `Handover: on` line), the slice has `screens` and the app has Phoenix, the status to record is `Waiting`, not `Done`: its screen is built in the second pass. Otherwise record `Done`. A slice you could not finish needs no status: leave it as it is and the run loop discards the attempt. Do not make a separate commit for the status.
+14. Record any reusable learning you have not recorded yet (see **Recording Learnings**).
+15. If an entry in `.build-kit/AGENTS.md` turned out wrong or obsolete, retract it (see **Recording Learnings**).
+16. Finish the iteration.
 
 ## A changed slice
 
@@ -69,7 +69,7 @@ A field removed, renamed or retyped, a tag changed, or a change to a frozen
 (deployed) event is a decision, not a generator's: Datumo's events don't
 change once deployed (`deps/datumo/usage-rules/events.md`). `/request-feedback`
 with what the board changed, and stop. Then step 9.3 (commit as `scaffold:`)
-and steps 10–17.
+and steps 10–16.
 
 ## Who writes what
 
@@ -88,7 +88,7 @@ The domain, its Context, its tests and its brief at `docs/screens/<slice>.md`
 are built and committed. Don't change them: if the screen can't be built
 without a change to the domain, that's a decision — escalate it (below).
 
-1. Steps 1–6 above as usual: context, learnings, branch, the slice.json.
+1. Steps 0–6 above as usual: context, learnings, branch, the slice.json.
 2. Invoke `/build-screen` and follow it **completely**. It reads the brief,
    the slice, the board mockup and the project's visual language, builds the
    LiveView and checks it with a throwaway script.
@@ -100,12 +100,12 @@ without a change to the domain, that's a decision — escalate it (below).
    why — or «no findings». It reads and checks; it doesn't edit. Fix every
    finding that is right; for one you don't fix, record why with
    `npx @eventmodelers/cli info "<why>" --kind decision`.
-4. Step 13's checks, then commit ALL changes with message
-   `feat: [Slice Name] · screen` and merge back to main as FF merge.
+4. Step 12's checks, then commit ALL changes with message
+   `feat: [Slice Name] · screen` and merge back to the default branch (step 0) as FF merge.
 5. Record `Done` with `npx @eventmodelers/cli slice-status Done` (or the
    task's `Target status:`). The browser check is the product owner's QA; it
    is not part of this turn.
-6. Steps 15–17 above: learnings, retractions, finish.
+6. Steps 14–16 above: learnings, retractions, finish.
 
 ## Escalating Ambiguity
 
@@ -141,7 +141,7 @@ It is recorded as an event and posted as a comment on the slice you are building
 
 ## Quality Requirements
 
-- ALL commits pass step 13's checks; `mix datumo.done --since` for the slice whose leaves the commit writes.
+- ALL commits pass step 12's checks; `mix datumo.done --since` for the slice whose leaves the commit writes.
 - Do NOT commit broken code.
 - The generators' output is not yours to change: `mix datumo.check` says when it isn't what they would write.
 
@@ -149,7 +149,9 @@ It is recorded as an event and posted as a comment on the slice you are building
 
 Every scenario on the board is one `scenario` in the slice's `scenarios.ex`,
 written by `scenarios_from_board.exs`, never by hand. A slice is not done
-while one of them fails, or is still waiting for an event no slice produces.
+while one of them fails. A scenario may be given an event of the model's
+contract whose producer isn't built yet: the contract is what it checks
+against.
 
 ## Stop Condition
 
