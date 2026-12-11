@@ -370,3 +370,12 @@ test("sync: the shape of a spec, and a slice's module name", () => {
   });
   assert.strictEqual(moduleName("Añadir libro · rápido"), "AnadirLibroRapido");
 });
+
+test("sync: a stub's events can't be seen: said, and a gap says why it may be one", () => {
+  const b = syncBoard({ "Lend book": "Planned", "Overdue loans": "Planned" });
+  const stub = { id: "s9", title: "Send reminder", status: "Planned", sliceType: "AUTOMATION", contextName: "Lending" };
+  const jsons = b.jsons.map((j) => (j.title === "Send reminder" ? stub : j));
+  const { gaps, stubs } = sync(jsons, b.originals, appModel([]));
+  assert.deepStrictEqual(stubs, ["Send reminder"]);
+  assert.match(gaps[0], /Overdue loans: uses ReminderSent; no slice on the board produces it, as far as the slices that aren't stubs say \(Send reminder\)/);
+});

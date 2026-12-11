@@ -26,6 +26,11 @@
 // and commits what they wrote as `contract: …`. It prints `default branch:
 // <name>` first: the branch slices start from and merge back into.
 //
+// A slice.json the runner wrote from the summary endpoint is a stub (its
+// title and status, no elements): its events can't be seen. `--run` fetches
+// every context with a stub first (`npx @eventmodelers/cli fetch --context`,
+// the run loop's own CLI); one still a stub is said as `stub: <slice>`.
+//
 // What the board says that the generators can't (an event title that isn't a
 // module name, a type the kit doesn't map, two slices producing one event)
 // is said as `board: <slice>: …`; that event isn't put in the contract.
@@ -42,6 +47,8 @@ const { list } = board;
 const DRAFT = new Set(["Created", "Ready"]);
 const committed = (json) => Boolean(json.status) && !DRAFT.has(json.status);
 const producers = new Set(["STATE_CHANGE", "AUTOMATION"]);
+const ELEMENTS = ["commands", "events", "readmodels", "processors", "screens", "specifications"];
+const isStub = (json) => !ELEMENTS.some((key) => key in json);
 
 // `Add book` → `AddBook`, as Datumo names a slice's modules.
 function moduleName(title) {
@@ -122,8 +129,10 @@ function sync(jsons, originals, model) {
 
   // What the slices to build use that nothing will give them.
   const available = new Set([...app.available, ...declare.map((d) => d.type), ...owner.keys()]);
+  const stubs = jsons.filter((j) => committed(j) && isStub(j)).map((j) => j.title);
   const status = (title) => {
     const producer = jsons.find((j) => board.producedEvents(j).some((e) => e.title === title && e.elementCopy !== true));
+    if (!producer && stubs.length > 0) return `no slice on the board produces it, as far as the slices that aren't stubs say (${stubs.join(", ")})`;
     if (!producer) return "no slice on the board produces it";
     return `${producer.title} produces it and is ${producer.status || "without a status"}, not Planned yet`;
   };
@@ -142,7 +151,20 @@ function sync(jsons, originals, model) {
     }
   }
 
-  return { declare, gaps, problems };
+  return { declare, gaps, problems, stubs };
+}
+
+// Fetches the full slices of every context with a stub in Planned or later.
+function fetchStubs(jsons) {
+  const contexts = [...new Set(jsons.filter((j) => committed(j) && isStub(j)).map((j) => j.contextName || j.chapterTitle))];
+  for (const context of contexts.filter(Boolean)) {
+    try {
+      execFileSync("npx", ["@eventmodelers/cli", "fetch", "--context", context], { stdio: ["ignore", process.stderr, process.stderr] });
+    } catch (_) {
+      console.error(`${context}: fetch failed; its stubs stay stubs`);
+    }
+  }
+  return contexts.length > 0;
 }
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -188,7 +210,8 @@ function main(argv) {
     console.log(`default branch: ${branch}`);
   }
 
-  const { jsons, originals } = board.load(slicesDir);
+  let { jsons, originals } = board.load(slicesDir);
+  if (run && fetchStubs(jsons)) ({ jsons, originals } = board.load(slicesDir));
   const model = modelFile ? JSON.parse(require("fs").readFileSync(modelFile, "utf8")) : board.appModel();
   const result = sync(jsons, originals, model);
 
@@ -200,6 +223,7 @@ function main(argv) {
     }
     for (const g of result.gaps) console.log(`gap: ${g}`);
     for (const p of result.problems) console.log(`board: ${p}`);
+    for (const t of result.stubs) console.log(`stub: ${t}`);
   }
 
   if (run && result.declare.length > 0) {
