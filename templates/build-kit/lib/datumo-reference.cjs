@@ -50,6 +50,8 @@
 
 const fs = require("fs");
 const path = require("path");
+const board = require("./board.cjs");
+const { list, byTitle, inbound, tagName, aliases } = board;
 
 const args = process.argv.slice(2);
 const include = new Set();
@@ -61,42 +63,6 @@ for (let i = 0; i < args.length; i++) {
 
 const slicesDir = positional[0] || ".build-kit/.slices";
 const output = positional[1] || ".build-kit/model.json";
-
-function sliceFiles(dir) {
-  if (!fs.existsSync(dir)) return [];
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) return sliceFiles(full);
-    return entry.name === "slice.json" ? [full] : [];
-  });
-}
-
-const list = (value) => (Array.isArray(value) ? value : []);
-const byTitle = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-
-function inbound(element, type) {
-  if (!element) return [];
-  return list(element.dependencies)
-    .filter((d) => d.type === "INBOUND" && d.elementType === type)
-    .map((d) => d.title);
-}
-
-// `orderId` → `order`, `customerName` → `customer_name`.
-function tagName(name) {
-  return name
-    .replace(/Id$/, "")
-    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-    .replace(/([A-Z])([A-Z][a-z])/g, "$1_$2")
-    .toLowerCase();
-}
-
-// `tag access: token` lines in an element's description: field → tag name.
-function aliases(element) {
-  const out = new Map();
-  const re = /^\s*`?tag\s+([a-z][a-z0-9_]*)\s*:\s*([A-Za-z][A-Za-z0-9]*)`?\s*$/gm;
-  for (const m of String(element.description || "").matchAll(re)) out.set(m[2], m[1]);
-  return out;
-}
 
 function tags(event, originals) {
   const source = event.elementCopy === true ? originals.get(event.id) || event : event;
@@ -113,14 +79,10 @@ function tags(event, originals) {
 }
 
 function produced(json, originals) {
-  const commands = new Set(list(json.commands).map((c) => c.title));
-  return list(json.events)
-    .filter((e) => inbound(e, "COMMAND").some((c) => commands.has(c)))
-    .sort((a, b) => byTitle(a.title, b.title))
-    .map((e) => {
-      const t = tags(e, originals);
-      return t === null ? { name: e.title } : { name: e.title, tags: t };
-    });
+  return board.producedEvents(json).map((e) => {
+    const t = tags(e, originals);
+    return t === null ? { name: e.title } : { name: e.title, tags: t };
+  });
 }
 
 const named = (element) => (element ? { name: element.title } : undefined);
@@ -151,17 +113,17 @@ function scenarios(json) {
 }
 
 // The lane label → access name table, or null when the app has none.
-const accessFile = path.resolve(slicesDir, "..", "access.json");
-const accessTable = fs.existsSync(accessFile) ? JSON.parse(fs.readFileSync(accessFile, "utf8")) : null;
+const access_ = board.accessTable(slicesDir);
+const accessFile = access_ ? access_.file : path.resolve(slicesDir, "..", "access.json");
 const unmappedLanes = new Map();
 
 function access(json) {
-  const lane = (list(json.screens)[0] || {}).lane;
-  if (!accessTable || !lane) return undefined;
-  if (Object.prototype.hasOwnProperty.call(accessTable, lane)) return accessTable[lane];
-  if (!unmappedLanes.has(lane)) unmappedLanes.set(lane, []);
-  unmappedLanes.get(lane).push(json.title);
-  return undefined;
+  const { access, lane } = board.laneAccess(json, access_);
+  if (lane) {
+    if (!unmappedLanes.has(lane)) unmappedLanes.set(lane, []);
+    unmappedLanes.get(lane).push(json.title);
+  }
+  return access;
 }
 
 function slice(json, originals) {
@@ -210,43 +172,7 @@ function slice(json, originals) {
   }
 }
 
-const jsons = sliceFiles(slicesDir).map((f) => JSON.parse(fs.readFileSync(f, "utf8")));
-
-// Every original element (not a copy), by id: a copy carries its original's id.
-const originals = new Map();
-for (const json of jsons) {
-  for (const key of ["commands", "readmodels", "processors", "events"]) {
-    for (const element of list(json[key])) {
-      if (element.elementCopy !== true) originals.set(element.id, element);
-    }
-  }
-}
-
-// A scenario's element can come with its id but no title or type: the
-// element it names, by id, gives them.
-const names = new Map();
-for (const json of jsons) {
-  for (const [key, type] of [["commands", "COMMAND"], ["events", "EVENT"], ["readmodels", "READMODEL"]]) {
-    for (const element of list(json[key])) {
-      if (!element.title) continue;
-      // A copy names its original too (`linkedId`): a scenario may name either.
-      for (const id of [element.id, element.linkedId]) if (id) names.set(id, { title: element.title, type });
-    }
-  }
-}
-for (const json of jsons) {
-  for (const spec of list(json.specifications)) {
-    for (const key of ["given", "when", "then"]) {
-      for (const element of list(spec[key])) {
-        const name = !element.title && names.get(element.id);
-        if (name) {
-          element.title = name.title;
-          if (!element.type) element.type = name.type;
-        }
-      }
-    }
-  }
-}
+const { jsons, originals } = board.load(slicesDir);
 
 const chapters = new Map();
 const seen = new Set();

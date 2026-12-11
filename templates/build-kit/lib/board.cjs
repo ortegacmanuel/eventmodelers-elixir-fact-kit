@@ -1,0 +1,138 @@
+// The board as the kit reads it: the `slice.json` files the eventmodelers CLI
+// writes under `.build-kit/.slices/`, and the board's notions the kit's
+// scripts share (`datumo-reference.cjs`, `gen-slice.cjs`). Datumo doesn't know
+// any of this; the kit translates it.
+
+const fs = require("fs");
+const path = require("path");
+
+const list = (value) => (Array.isArray(value) ? value : []);
+const byTitle = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+function sliceFiles(dir) {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return sliceFiles(full);
+    return entry.name === "slice.json" ? [full] : [];
+  });
+}
+
+// Every slice.json under `dir`, with the board's cross-references resolved:
+// `originals` (a copy, `elementCopy: true`, carries its original's id), and a
+// scenario's element given only by id takes that element's title and type.
+function load(dir) {
+  const jsons = sliceFiles(dir).map((f) => JSON.parse(fs.readFileSync(f, "utf8")));
+
+  const originals = new Map();
+  for (const json of jsons) {
+    for (const key of ["commands", "readmodels", "processors", "events"]) {
+      for (const element of list(json[key])) {
+        if (element.elementCopy !== true) originals.set(element.id, element);
+      }
+    }
+  }
+
+  const names = new Map();
+  for (const json of jsons) {
+    for (const [key, type] of [["commands", "COMMAND"], ["events", "EVENT"], ["readmodels", "READMODEL"]]) {
+      for (const element of list(json[key])) {
+        if (!element.title) continue;
+        // A copy names its original too (`linkedId`): a scenario may name either.
+        for (const id of [element.id, element.linkedId]) if (id) names.set(id, { title: element.title, type });
+      }
+    }
+  }
+  for (const json of jsons) {
+    for (const spec of list(json.specifications)) {
+      for (const key of ["given", "when", "then"]) {
+        for (const element of list(spec[key])) {
+          const name = !element.title && names.get(element.id);
+          if (name) {
+            element.title = name.title;
+            if (!element.type) element.type = name.type;
+          }
+        }
+      }
+    }
+  }
+
+  return { jsons, originals };
+}
+
+// A slice by title. A slice can be fetched from two contexts (an older
+// chapter keeps a copy): the one marked Done wins, then the first.
+function find(jsons, title) {
+  return (
+    jsons.find((j) => j.title === title && j.status === "Done") || jsons.find((j) => j.title === title)
+  );
+}
+
+function inbound(element, type) {
+  if (!element) return [];
+  return list(element.dependencies)
+    .filter((d) => d.type === "INBOUND" && d.elementType === type)
+    .map((d) => d.title);
+}
+
+// `orderId` → `order`, `customerName` → `customer_name`: as Datumo.Event
+// names a tag.
+function tagName(name) {
+  return snake(name.replace(/Id$/, ""));
+}
+
+// `bookId` → `book_id`, `dueOn` → `due_on`.
+function snake(name) {
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/([A-Z])([A-Z][a-z])/g, "$1_$2")
+    .toLowerCase();
+}
+
+// `tag access: token` lines in an element's description: field → tag name.
+function aliases(element) {
+  const out = new Map();
+  const re = /^\s*`?tag\s+([a-z][a-z0-9_]*)\s*:\s*([A-Za-z][A-Za-z0-9]*)`?\s*$/gm;
+  for (const m of String(element.description || "").matchAll(re)) out.set(m[2], m[1]);
+  return out;
+}
+
+// The events a slice's command produces: those with the command as an
+// INBOUND dependency. Other events in the file are a scenario's context.
+function producedEvents(json) {
+  const commands = new Set(list(json.commands).map((c) => c.title));
+  return list(json.events)
+    .filter((e) => inbound(e, "COMMAND").some((c) => commands.has(c)))
+    .sort((a, b) => byTitle(a.title, b.title));
+}
+
+// The lane label → access name table (`.build-kit/access.json`), or null.
+function accessTable(slicesDir) {
+  const file = path.resolve(slicesDir, "..", "access.json");
+  return fs.existsSync(file) ? { file, table: JSON.parse(fs.readFileSync(file, "utf8")) } : null;
+}
+
+// Who may call a slice: the actor lane its screen sits in, through the
+// table. `{lane}` when the lane isn't in the table; `{}` when there's no
+// table or no screen.
+function laneAccess(json, access) {
+  const lane = (list(json.screens)[0] || {}).lane;
+  if (!access || !lane) return {};
+  if (Object.prototype.hasOwnProperty.call(access.table, lane)) return { access: access.table[lane] };
+  return { lane };
+}
+
+module.exports = {
+  list,
+  byTitle,
+  sliceFiles,
+  load,
+  find,
+  inbound,
+  tagName,
+  snake,
+  aliases,
+  producedEvents,
+  accessTable,
+  laneAccess,
+};

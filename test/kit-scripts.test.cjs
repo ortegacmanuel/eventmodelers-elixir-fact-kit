@@ -201,3 +201,142 @@ test("check-scenarios: one describe per board scenario, and pending only shrinks
   fs.writeFileSync(path.join(lib_dir, "scenarios.ex"), "");
   assert.strictEqual(check(), "");
 });
+
+// gen-slice: a board slice as the generator calls, against the app's model.
+const { plan } = require(path.join(lib, "gen-slice.cjs"));
+const kitBoard = require(path.join(lib, "board.cjs"));
+
+function genBoard() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "kit-gen-"));
+  const dir = path.join(root, ".slices", "lending");
+  const write = (folder, json) => {
+    fs.mkdirSync(path.join(dir, folder), { recursive: true });
+    fs.writeFileSync(path.join(dir, folder, "slice.json"), JSON.stringify({ chapter: "Lending", ...json }));
+  };
+  const out = (type, title, elementType) => ({ type, title, elementType });
+
+  write("lend", {
+    title: "Lend book", sliceType: "STATE_CHANGE",
+    screens: [{ title: "Desk", lane: "Librarian" }],
+    commands: [{
+      id: "c1", title: "LendBook",
+      fields: [
+        { name: "loanId", type: "UUID", generated: true },
+        { name: "bookId", type: "UUID" },
+        { name: "note", type: "String", optional: true },
+        { name: "labels", type: "String", cardinality: "List" },
+        { name: "lentAt", type: "DateTime", generated: true },
+      ],
+    }],
+    events: [{
+      id: "e1", title: "BookLent", dependencies: [out("INBOUND", "LendBook", "COMMAND")],
+      fields: [
+        { name: "loanId", type: "UUID" },
+        { name: "bookId", type: "UUID", idAttribute: true },
+        { name: "lentAt", type: "DateTime" },
+      ],
+    }],
+  });
+  write("remind", {
+    title: "Send reminder", sliceType: "AUTOMATION",
+    processors: [{ id: "p1", title: "Reminder sender", dependencies: [out("INBOUND", "Overdue loans", "READMODEL")] }],
+    commands: [{ id: "c2", title: "SendReminder", fields: [{ name: "loanId", type: "UUID" }] }],
+    events: [{
+      id: "e2", title: "ReminderSent", dependencies: [out("INBOUND", "SendReminder", "COMMAND")],
+      fields: [{ name: "loanId", type: "UUID", tag: true }],
+    }],
+  });
+  write("overdue", {
+    title: "Overdue loans", sliceType: "STATE_VIEW",
+    readmodels: [{
+      id: "r1", title: "Overdue loans",
+      dependencies: [out("INBOUND", "BookLent", "EVENT"), out("INBOUND", "ReminderSent", "EVENT")],
+    }],
+  });
+  write("odd", {
+    title: "Odd", sliceType: "STATE_CHANGE",
+    commands: [{ id: "c3", title: "do it", fields: [{ name: "x", type: "Money" }] }],
+    events: [],
+  });
+  fs.writeFileSync(path.join(root, "access.json"), JSON.stringify({ Librarian: "librarian" }));
+
+  const slicesDir = path.join(root, ".slices");
+  const { jsons, originals } = kitBoard.load(slicesDir);
+  const ctx = (model) => ({ jsons, originals, access: kitBoard.accessTable(slicesDir), model });
+  return { jsons, ctx, json: (title) => kitBoard.find(jsons, title) };
+}
+
+const appModel = (slices) => ({ chapters: [{ name: "Lending", slices }] });
+
+test("gen-slice: a state change, with types, cardinality, tags, generated, optional and access", () => {
+  const b = genBoard();
+  const result = plan(b.json("Lend book"), b.ctx(null));
+  assert.deepStrictEqual(result.calls, [[
+    "datumo.gen.state_change", "Lend book", "--chapter", "Lending",
+    "--command",
+    "LendBook loan_id:string:generated book_id:string note:string:optional labels:array:string lent_at:utc_datetime:generated",
+    "--event", "BookLent loan_id:string book_id:string:tag lent_at:utc_datetime",
+    "--access", "librarian",
+  ]]);
+});
+
+test("gen-slice: a view reads what's built, and the rest once its producer is", () => {
+  const b = genBoard();
+  const lent = appModel([{ name: "Lend book", produces: [{ name: "BookLent" }] }]);
+
+  const view = plan(b.json("Overdue loans"), b.ctx(lent));
+  assert.deepStrictEqual(view.calls, [[
+    "datumo.gen.state_view", "Overdue loans", "--chapter", "Lending", "--reads", "BookLent",
+  ]]);
+  assert.deepStrictEqual(view.deferred, ["ReminderSent"]);
+
+  // Without the app's model, the board as it is.
+  assert.deepStrictEqual(plan(b.json("Overdue loans"), b.ctx(null)).calls[0].slice(-1), ["BookLent,ReminderSent"]);
+
+  // The automation needs its to-do view first…
+  const early = plan(b.json("Send reminder"), b.ctx(lent));
+  assert.match(early.problems.join("\n"), /to-do view "Overdue loans" isn't built yet/);
+
+  // …and, once built, hands the view the event it produces.
+  const withView = appModel([
+    { name: "Lend book", produces: [{ name: "BookLent" }] },
+    { name: "Overdue loans", reads: ["BookLent"] },
+  ]);
+  const automation = plan(b.json("Send reminder"), b.ctx(withView));
+  assert.deepStrictEqual(automation.calls, [
+    [
+      "datumo.gen.automation", "Send reminder", "--chapter", "Lending",
+      "--processor", "Reminder sender", "--todo", "Overdue loans",
+      "--command", "SendReminder loan_id:string",
+      "--event", "ReminderSent loan_id:string:tag",
+    ],
+    ["datumo.gen.reads", "Overdue loans", "ReminderSent"],
+  ]);
+  assert.deepStrictEqual(automation.revisit, []);
+});
+
+test("gen-slice: slices built earlier whose scenarios name what this one produces are revisited", () => {
+  const b = genBoard();
+  b.json("Overdue loans").specifications = [
+    { title: "A reminded loan leaves", given: [{ type: "EVENT", title: "ReminderSent" }], then: [] },
+  ];
+  const withView = appModel([
+    { name: "Lend book", produces: [{ name: "BookLent" }] },
+    { name: "Overdue loans", reads: ["BookLent"] },
+  ]);
+  assert.deepStrictEqual(plan(b.json("Send reminder"), b.ctx(withView)).revisit, ["Overdue loans"]);
+});
+
+test("gen-slice: what the generators can't say stops it, every reason given", () => {
+  const b = genBoard();
+  const { problems } = plan(b.json("Odd"), b.ctx(null));
+  assert.match(problems.join("\n"), /command "do it" isn't a module name/);
+  assert.match(problems.join("\n"), /the type "Money", which the kit doesn't map/);
+  assert.match(problems.join("\n"), /the command produces no event/);
+
+  const built = appModel([{ name: "Lend book", produces: [{ name: "BookLent" }] }]);
+  assert.match(plan(b.json("Lend book"), b.ctx(built)).problems[0], /in the model already/);
+
+  const nothing = plan(b.json("Overdue loans"), b.ctx(appModel([])));
+  assert.match(nothing.problems[0], /no slice built yet produces what the view reads/);
+});

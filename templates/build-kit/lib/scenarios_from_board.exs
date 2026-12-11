@@ -31,7 +31,9 @@
 #     a scenario that expects nothing of a one-row view expects nil.
 #
 # Without `--write` it prints the file. Anything it can't place (a field the
-# struct doesn't have, an event no slice produces) is said on stderr.
+# struct doesn't have) is said on stderr. A scenario naming an event no slice
+# produces yet is left out ("waiting:" on stderr) until its producer is built
+# and this runs again.
 
 defmodule ScenariosFromBoard do
   @slices_dir ".build-kit/.slices"
@@ -70,6 +72,18 @@ defmodule ScenariosFromBoard do
     if failed != [] and "--all" not in flags, do: System.halt(1)
   end
 
+  # The events a board scenario names, given or expected, that no slice of
+  # the model produces.
+  defp unbuilt(spec, known) do
+    for key <- ["given", "then"],
+        element <- spec[key] || [],
+        element["type"] == "EVENT",
+        title = element["title"],
+        title != nil and not MapSet.member?(known, title),
+        uniq: true,
+        do: title
+  end
+
   defp generate(title, base) do
     slice = Enum.find(base.slices, &(&1.name == title)) || throw({:skip, "isn't in the model: declare it first"})
     # A slice can be fetched from two contexts (an older chapter keeps a copy):
@@ -80,8 +94,25 @@ defmodule ScenariosFromBoard do
 
     ctx = Map.merge(base, %{slice: slice, board: board, aliases: MapSet.new(), warnings: []})
 
-    {scenarios, ctx} = Enum.map_reduce(board["specifications"] || [], ctx, &scenario/2)
-    if scenarios == [], do: throw({:skip, "no scenarios on the board"})
+    # A scenario with an event no slice produces yet waits for it: left out
+    # until its producer is built, and this runs again (a view and the
+    # automation it's the to-do of may need each other).
+    known = MapSet.new(Map.keys(base.events) ++ Enum.map(slice.produces, & &1.name))
+
+    {specs, waiting} =
+      (board["specifications"] || [])
+      |> Enum.map(fn spec -> {spec, unbuilt(spec, known)} end)
+      |> Enum.split_with(fn {_, missing} -> missing == [] end)
+
+    for {spec, missing} <- waiting do
+      IO.puts(:stderr, "waiting: #{title}: #{inspect(spec["title"])} waits for #{Enum.join(missing, ", ")}")
+    end
+
+    {scenarios, ctx} = Enum.map_reduce(Enum.map(specs, &elem(&1, 0)), ctx, &scenario/2)
+
+    if scenarios == [] do
+      throw({:skip, if(waiting == [], do: "no scenarios on the board", else: "every scenario waits for an event not built yet")})
+    end
 
     {module, file} = target(slice, base.slices)
     source = render(module, title, scenarios, ctx.aliases)
