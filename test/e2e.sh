@@ -46,12 +46,17 @@ turn() {
 
 build() {
   turn
-  node .build-kit/lib/gen-slice.cjs "$1" --run
+  node .build-kit/lib/gen-slice.cjs "$1" --run >"$WORK/gen.txt"
+  cat "$WORK/gen.txt"
+  paths=$(sed -n 's/^paths: //p' "$WORK/gen.txt")
+  [ -n "$paths" ] || { echo "gen-slice printed no paths"; exit 1; }
   # A fixture slice without scenarios is the one failure allowed.
   mix run --no-start .build-kit/lib/scenarios_from_board.exs "$1" --write 2>"$WORK/err.txt" ||
     grep -q "no scenarios on the board" "$WORK/err.txt" || { cat "$WORK/err.txt"; exit 1; }
   mix compile --warnings-as-errors
-  git add -A && git commit -qm "scaffold: $1"
+  # Only what the generators wrote: a learning left in the tree stays out.
+  eval "git add -- $paths" && git commit -qm "scaffold: $1"
+  if [ -n "$(git status --porcelain -- lib test)" ]; then git status --short; echo "the scaffold left slice files out"; exit 1; fi
 }
 
 # The first turn puts every event in the contract.
@@ -73,6 +78,9 @@ build "Overdue loans"      # reads BookLent and ReminderSent, neither built
 build "Send reminder"      # takes ReminderSent over
 build "Lend book"          # its scenario is given BookAdded, not built
 build "Add book"           # takes BookAdded over: the contract is empty
+
+# The learning is still the person's to commit: no scaffold took it.
+git status --porcelain | grep -q "^ M .build-kit/AGENTS.md$" || { echo "a scaffold commit took AGENTS.md"; exit 1; }
 
 if grep -q "^    event " lib/shop/model.ex; then echo "events left in the contract"; exit 1; fi
 grep -q "Slices.SendReminder.ReminderSent" lib/shop/model.ex

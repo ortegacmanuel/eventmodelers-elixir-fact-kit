@@ -244,6 +244,18 @@ function call(json, { originals, access, app = null }) {
   return waits.length > 0 ? { waits } : { args };
 }
 
+// The files a porcelain status lists (every untracked file, not its folder).
+const files = (porcelain) =>
+  porcelain.split("\n").filter((line) => line.length > 3).map((line) => line.slice(3).replace(/^.* -> /, ""));
+
+// What the generators changed: listed after the calls, not before them.
+function changed(before, after) {
+  const was = new Set(files(before));
+  return files(after).filter((file) => !was.has(file));
+}
+
+const status = () => execFileSync("git", ["status", "--porcelain", "--untracked-files=all"], { encoding: "utf8" });
+
 // Shell words, for printing.
 const quote = (word) => (/^[A-Za-z0-9_.,:\/=-]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`);
 
@@ -292,6 +304,7 @@ function main(argv) {
   }
 
   if (flags.has("--run")) {
+    const before = status();
     for (const c of result.calls) {
       try {
         execFileSync("mix", c, { stdio: "inherit" });
@@ -300,9 +313,11 @@ function main(argv) {
         process.exit(1);
       }
     }
+    // The scaffold commit takes these, nothing else in the tree.
+    console.log(`paths: ${changed(before, status()).map(quote).join(" ")}`);
   }
 }
 
 if (require.main === module) main(process.argv.slice(2));
 
-module.exports = { call, plan, elementSpec, built, boardReads };
+module.exports = { call, plan, elementSpec, built, boardReads, changed };

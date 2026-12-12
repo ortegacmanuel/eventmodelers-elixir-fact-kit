@@ -386,3 +386,11 @@ test("sync: the CLI's AGENTS.md isn't an uncommitted file, wherever git lists it
   assert.deepStrictEqual(uncommitted(" M .build-kit/AGENTS.md\n?? stray.txt\n"), ["stray.txt"]);
   assert.deepStrictEqual(uncommitted("?? stray.txt\n M .build-kit/AGENTS.md\n"), ["stray.txt"]);
 });
+
+test("gen-slice: the paths a run wrote are the ones listed after it, not before", () => {
+  const { changed } = require(path.join(lib, "gen-slice.cjs"));
+  const before = " M .build-kit/AGENTS.md\n";
+  const after = " M .build-kit/AGENTS.md\n M lib/shop/model.ex\n?? lib/shop/slices/add_book/add_book.ex\n";
+  assert.deepStrictEqual(changed(before, after), ["lib/shop/model.ex", "lib/shop/slices/add_book/add_book.ex"]);
+  assert.deepStrictEqual(changed("", "R  old.ex -> lib/shop/new.ex\n"), ["lib/shop/new.ex"]);
+});
