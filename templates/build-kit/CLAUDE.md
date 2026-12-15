@@ -78,10 +78,12 @@ and the prose in `description` — but **not as a design**. Whatever HTML lives 
 the board never travels in the payload.
 
 If the slice has `screens`: **build the domain, write the screen brief, stop.**
-Don't invent an interface. With handover on, the slice is recorded `Waiting`
-and comes back for a second pass, which builds the screen from the brief with
-the `build-screen` skill and a fresh reviewer (`backend-prompt.md`, «The screen
-pass»).
+Don't invent an interface. With datumo_live in the app, the slice already has
+its default page: `gen-slice.cjs` ran `mix datumo.live.gen.page`, and the page
+shows the slice from the model (its form, columns, words, row actions). With
+handover on, the slice is recorded `Waiting` and comes back for a second pass,
+which makes the page what the brief says with the `build-screen` skill and a
+fresh reviewer (`backend-prompt.md`, «The screen pass»).
 
 ### The screen brief
 
@@ -121,20 +123,19 @@ Slice `<title>` · node `<screen node id>` · written by the loop on <date>.
 
 ## Where it lives
 
-<The route and LiveView that already host this slice or its read model (look
-in `router.ex` and the LiveViews that call it through the model, or its Context). A new slice's screen
-almost always goes into an existing LiveView. If it needs a new route or a new
-entry in the navigation, say so here and stop there: that is the product
-owner's decision, not the builder's.>
+<The slice's page: its module (`lib/<app>_web/pages/…`, written by `mix
+datumo.live.gen.page`) and its path (`/<slice-in-kebab>`). Whose home shows it
+(the model's `actors`, their `home:`). If the brief needs it somewhere else
+(inside another page, a new navigation entry), say so here and stop there:
+that is the product owner's decision, not the builder's.>
 
 ## How it's entered
 
-<The call: `MyApp.Model.execute/read` with the slice's title (or the
-Context's public function), with what it returns. Verbatim.
-Every read the screen needs, not only the slice's own: whose it is (the not-found
-case) and what goes in the header, each with its Context function. And the URL:
-the params it takes and who links to it (`grep` the path, including paths built
-as strings).>
+<Who may reach it (the slice's `access`) and the URL: the query it takes (a
+view's `args:`, a form's fields filled in from the query) and who links to it:
+row actions of which views (the state changes whose ids a row carries), a
+home, a `next_step:`. Every other read the screen needs (whose it is, what
+goes in the header), each a view of the model by its title.>
 
 ## What it returns
 
@@ -147,8 +148,10 @@ always "the event that carries it hasn't arrived".>
 
 ## What it sends back
 
-<Only if the slice has a command. The function, its arguments, and **the error
-atoms it can return**, which the screen has to translate into messages.>
+<Only if the slice has a command. Its fields (generated ones never on the
+form) and **the refusals it can return**, with the sentence each has in the
+model (`refusals`, `vocabulary`); one without a sentence is the model's to
+fix, not the page's.>
 
 ## After the interaction
 
@@ -173,7 +176,8 @@ thing that survives from the board, because the HTML doesn't travel.>
 
 <The most important section. Fields the screen might want that don't exist, and
 whether that's deliberate. Stops whoever builds the view from inventing them, or
-from asking the domain for them without cause.>
+from asking the domain for them without cause. And what the default page
+already shows, so the screen pass changes only the rest.>
 ```
 
 Rule while writing it: **everything comes from `slice.json` and from the code
@@ -182,26 +186,22 @@ you just wrote.** If you don't know what a field means, quote the board's
 
 ### When the screen gets built
 
-The second pass (a `Waiting` slice) builds it with the `build-screen` skill.
-Whoever builds the LiveView follows the same idea as the domain: the screen
-holds presentation only.
+The second pass (a `Waiting` slice) changes the slice's page with the
+`build-screen` skill. The page holds presentation only, like the domain's
+leaves hold the rules:
 
-- **One form, from the command.** `to_form(<Command>.changeset(params, derived))`
-  in `mount` and on every `phx-change`, with `action: :validate`. The values the
-  screen derives (ids from the URL, the session's account, a field assembled
-  from several inputs) go as the second argument; the user's inputs stay the
-  form's params. No parallel map of values, no form that starts as `nil`.
-- **Errors per field, with `used_input?/1`**, the way Phoenix's `<.input>` shows
-  them: an error appears once the field was touched or the form submitted. The
-  words come from `translate_error/1` (Gettext).
-- **Uploads:** `allow_upload/3` rejects size and type; show `upload_errors/2`
-  under the input as soon as a file is picked. Check the form's shape before
-  consuming the upload, so a missing field doesn't cost the user their file.
-- **No domain or catalogue knowledge in the screen.** A list of types, a rule,
-  a threshold: read it from where the domain keeps it. The domain's error
-  atoms are translated into words, nothing more.
-- **No prose:** no `@moduledoc` or `@doc`, a comment only for what the board
-  doesn't carry.
+- **Through the model only.** A page `use`s `Datumo.Live.Page`: its form is
+  the command's, its rows the view's, its row actions and refusals the
+  model's. It never reads the store or a slice's modules, and never decides
+  access (the model does).
+- **Words belong to the model.** A label, a value's words, a refusal's
+  sentence go in the model's `vocabulary` or the slice's `refusals`, not in
+  the page; a column the view doesn't return is the read model's `fields:`;
+  what a row leads to depending on its state, a `next_step:` field.
+- **The page's own:** `render/1` (layout, order, grouping, what the mockup
+  adds), `after_success/2` (where a person goes next) and `actions/2` (a
+  view's row actions, when the default isn't the brief's).
+- **No prose:** a comment only for what the board doesn't carry.
 
 ## Before you start
 

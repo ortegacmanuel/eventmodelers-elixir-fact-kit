@@ -10,7 +10,9 @@
 // view; then a `mix datumo.gen.reads` for each view already built that the
 // board says reads an event this slice produces; when the model declares
 // actors and the slice's access isn't one yet, the `mix datumo.gen.actor`
-// that declares it (gen-actors.cjs). `--run` runs them (no
+// that declares it (gen-actors.cjs); when the app has datumo_live and the
+// slice is a state change or a view someone may call (`--access`), the
+// `mix datumo.live.gen.page` that gives it its page. `--run` runs them (no
 // shell), `--json` prints them as JSON.
 //
 // The app's model (`mix datumo.model`, run here; `--model file.json` to give
@@ -104,7 +106,7 @@ function boardReads(json, originals) {
 
 // The calls for `json`: `{calls}`, `{waits}` or `{problems}`. `model` is the
 // app's (`mix datumo.model`), or null to take the board as it is.
-function plan(json, { jsons = [json], originals, access, model = null, words = {} }) {
+function plan(json, { jsons = [json], originals, access, model = null, words = {}, pages = false }) {
   const app = model && built(model);
   if (app && app.slices.has(json.title)) {
     return { problems: [`${json.title} is in the model already: nothing to generate`] };
@@ -112,7 +114,21 @@ function plan(json, { jsons = [json], originals, access, model = null, words = {
 
   const result = call(json, { originals, access, app });
   if (result.problems || result.waits) return result;
-  return { calls: [result.args, ...newActor(result.args, access, model, words)] };
+  return { calls: [result.args, ...newActor(result.args, access, model, words), ...page(result.args, pages)] };
+}
+
+// With datumo_live, a served state change or view gets its page: the first
+// pass's, so the screen pass only changes what the default doesn't show.
+function page(args, pages) {
+  const served = args.includes("--access");
+  const kind = args[0] === "datumo.gen.state_change" || args[0] === "datumo.gen.state_view";
+  return pages && served && kind ? [["datumo.live.gen.page", args[1]]] : [];
+}
+
+// Whether the app (the current directory) has datumo_live.
+function hasPages(dir = ".") {
+  const mix = path.join(dir, "mix.exs");
+  return fs.existsSync(mix) && /:datumo_live\b/.test(fs.readFileSync(mix, "utf8"));
 }
 
 // When the model declares actors and the slice's access isn't one yet, the
@@ -302,7 +318,14 @@ function main(argv) {
 
   const wordsFile = path.resolve(slicesDir, "..", "actors.json");
   const words = fs.existsSync(wordsFile) ? JSON.parse(fs.readFileSync(wordsFile, "utf8")) : {};
-  const result = plan(json, { jsons, originals, access: board.accessTable(slicesDir), model, words });
+  const result = plan(json, {
+    jsons,
+    originals,
+    access: board.accessTable(slicesDir),
+    model,
+    words,
+    pages: hasPages(),
+  });
   if (result.problems) {
     console.error(`${title}: the generators can't build it as the board and the app have it:`);
     for (const p of result.problems) console.error(`  * ${p}`);
@@ -337,4 +360,4 @@ function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2));
 
-module.exports = { call, plan, elementSpec, built, boardReads, changed };
+module.exports = { call, plan, elementSpec, built, boardReads, changed, hasPages };

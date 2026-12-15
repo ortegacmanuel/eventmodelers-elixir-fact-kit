@@ -242,6 +242,15 @@ test("gen-slice: a state change, with types, cardinality, tags, generated, optio
   ]]);
 });
 
+test("gen-slice: with datumo_live, a served slice gets its page; one without access doesn't", () => {
+  const b = genBoard();
+  const calls = plan(b.json("Lend book"), { ...b.ctx(null), pages: true }).calls;
+  assert.deepStrictEqual(calls[calls.length - 1], ["datumo.live.gen.page", "Lend book"]);
+
+  const view = plan(b.json("Overdue loans"), { ...b.ctx(null), pages: true }).calls;
+  assert.ok(!view.some((c) => c[0] === "datumo.live.gen.page"));
+});
+
 test("gen-slice: a view reads what the model has, produced or in its contract", () => {
   const b = genBoard();
   const contract = {

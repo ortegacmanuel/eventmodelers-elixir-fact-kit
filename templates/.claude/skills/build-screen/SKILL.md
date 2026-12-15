@@ -1,137 +1,103 @@
 ---
 name: build-screen
-description: Builds the LiveView for a slice whose domain is already built, from its screen brief (docs/screens), its slice.json and the board mockup. The second pass of the kit — the slice is Waiting for its screen.
+description: Makes a slice's page (datumo_live) what its screen brief, its slice.json and the board mockup say, where the default page doesn't. The second pass of the kit — the slice is Waiting for its screen.
 ---
 
 # Build a slice's screen
 
-Written for **Datumo 0.6** (`{:datumo, "~> 0.6"}`). The framework's source is in
-`deps/datumo/lib/datumo/`; its docs at https://hexdocs.pm/datumo.
+Written for **Datumo 0.7.64 and datumo_live 0.1.6**. Their source is in
+`deps/datumo/` and `deps/datumo_live/`; docs at https://hexdocs.pm/datumo and
+https://hexdocs.pm/datumo_live. Datumo's rules for this version:
+`deps/datumo/usage-rules.md`.
 
-The domain is built and tested; the slice waits for its screen. Your job is the
-LiveView, nothing else: **presentation only**. The domain, its Context and its
-tests are not yours to change.
+The domain is built and tested, and the slice **already has its page**: the
+first pass ran `mix datumo.live.gen.page`, which writes
+`lib/<app>_web/pages/<slice>.ex`, a LiveView that `use`s `Datumo.Live.Page`.
+Its fields, columns, words, row actions, access and refusals come from the
+model at runtime. Your job is what the default page doesn't do, and nothing
+else: **presentation only**. The model, the slice's leaves and their
+scenarios are not yours to change.
 
 ## What you read, in this order
 
-1. **The brief: `docs/screens/<slice-in-kebab>.md`.** It is the contract —
-   how the screen reads (the Context's functions, verbatim), what it sends back
-   and the error atoms, where it lives, what follows the interaction, the states
-   to render, and *what the domain does not give you*. If there is no brief,
-   stop: the first pass didn't finish (`request-feedback`). Briefs can go
-   stale after a refactor: **when the brief and the code disagree on a route,
-   module or helper, the code wins** — say so in your report.
-2. **The slice: `.build-kit/.slices/<Context>/<slice>/slice.json`.** The
-   screen's `fields` and `description`; the command's fields (each with
-   `optional`); the read model's fields.
-3. **The mockup.** The brief says whether one exists and gives the screen
-   node's id. If it does, `mcp__eventmodelers__get_node` with that id: the
-   HTML is in `meta.pages` (one string per page — a page is a state or a step).
-   It gives **structure, content and order**, never style.
-4. **The project's visual language.** If the project has a `learn-styleguide`
-   skill, read it: it wins over everything below. Otherwise the language is the
-   project's `core_components.ex` (`<.input>`, `<.button>`, `<.header>`,
-   `<.table>`, `<.form>`) and its existing LiveViews: build like they do, and
-   never copy the mockup's classes, colours or inline styles.
-5. **The code the brief points at:** the Context, the command module (its
-   `changeset/2`), and the router line and LiveView of «Where it lives». If the
-   LiveView already exists, read it whole before you touch it, and change only
-   what the slice's change requires.
-6. **Who links here.** `grep -rn "<the route's path>" lib/` — including paths
-   built as strings. The links decide the URL params the screen receives, and
-   the brief doesn't always list them.
+1. **The brief: `docs/screens/<slice-in-kebab>.md`.** It is the contract:
+   what the screen shows, what it sends, the refusals, where it lives, what
+   follows the interaction, the states, and *what the model does not give
+   you*. If there is no brief, stop: the first pass didn't finish
+   (`request-feedback`). When the brief and the code disagree, **the code
+   wins**; say so in your report.
+2. **The page as it is.** Open it in the browser (`mix phx.server`, then
+   the bar at the top to act as the slice's actor) and read its module. Much
+   of the brief is often there already: the form from the command, the
+   columns from the view's `fields:`, the row actions, the refusals in the
+   model's words.
+3. **The slice: `.build-kit/.slices/<Context>/<slice>/slice.json`** and the
+   slice in `lib/<app>/model.ex` (its `access`, its read model's `returns:`,
+   `fields:`, `next_step:`).
+4. **The mockup.** The brief says whether one exists and gives the screen
+   node's id. If it does, `mcp__eventmodelers__get_node` with that id: the HTML
+   is in `meta.pages`. It gives **structure, content and order**, never style.
+5. **The project's visual language:** the `learn-styleguide` skill if the
+   project has one; otherwise `<App>Web.UI` (its components) and the tokens in
+   `assets/css/app.css`. Never copy the mockup's classes, colours or styles.
 
-## Where it goes
+## Where a change goes
 
-- The route is the brief's. **An existing route and LiveView first**: a new
-  slice's screen almost always goes into the page that already shows its read
-  model.
-- A **new route** in an existing scope is yours to add, next to its siblings in
-  `router.ex`.
-- A **new entry in the navigation is never yours.** Stop and say so
-  (`request-feedback`): the product owner decides it.
+In the model, when it's the model's (ask, don't do it; `request-feedback`):
+
+- a label, a value's words, a refusal's sentence: the model's `vocabulary`
+  or the slice's `refusals` (`mix datumo.gen.words`);
+- a column the view doesn't return: its read model's `fields:`
+  (`mix datumo.gen.shape`), then its projection and scenarios;
+- what a row leads to depending on its state: a `next_step:` field on the
+  view («Its next step» in `Datumo.Model.read_model/2`);
+- who reaches the page: the slice's `access` and the model's `actors`.
+
+In the page module, yours to write:
+
+- **`render/1`**: the layout, the order, what's grouped, anything the brief
+  adds around the default (`<.command_form>`, `<.view>` from
+  `<App>Web.ModelComponents`, or your own markup over `@datumo` and `@form`).
+- **`after_success/2`**: where a person goes after the state change went
+  through, with which flash (default: back where they came from,
+  `?return_to=`, with the `:done` message).
+- **`actions/2`**: a view's row actions, when the default (the state changes
+  the actor may call whose ids the row carries) isn't the brief's.
+
+In `<App>Web.UI` and `<App>Web.ModelComponents`: only what every page
+shares, and only if the brief needs it everywhere. A new **navigation entry**
+is never yours: the nav comes from the model (homes per actor, chapters).
 
 ## How it's built
 
-- **The skeleton:** the layout, page title and breadcrumbs of the sibling pages
-  in the same section — copy them from a sibling, don't guess.
-- **Read through Contexts only.** Every value on screen comes from a Context's
-  function: the one the brief names, and — when the brief names only a
-  command — the read model that tells **whose it is and what to put in the
-  header**, the one its sibling pages use. Say which in your report. The
-  mockup's text is sample data. A pure domain helper that only turns a value
-  into a label is fine; reading the event store yourself is not.
-- **Not found.** An id from the URL that doesn't exist (or isn't the user's)
-  renders an empty state with a way back, never a crash.
-- **A command means one form, from its changeset** (`.build-kit/CLAUDE.md`,
-  «When the screen gets built»):
-  - build `<Command>.changeset(params, derived)` with placeholders (`"-"`)
-    for what the Context derives (ids, instants, the session's user), then
-    `to_form(changeset, as: …, action: action)` — in `mount` with `nil`, on
-    `phx-change` with `:validate`.
-  - Fields with the project's input component, which shows each error under
-    its field once it was touched or the form submitted (`used_input?/1`).
-  - On submit, `{:error, %Ecto.Changeset{}}` → the same `to_form` with
-    `action: :insert`; any other `{:error, atom}` → a notice with its sentence.
-    **Every atom the brief lists gets its sentence** (the project may keep them
-    in one module, e.g. `DomainErrors`), and a catch-all.
-  - A changeset error on a field the form doesn't show (one the Context
-    derives) goes to the notice, not under a field.
-  - Uploads: validate the form before `consume_uploaded_entries`, and put the
-    file's key in the params (`""`) so its error shows.
-- **After the interaction** is the brief's: navigate where it says, with its
-  flash, or stay and repaint. If the brief names no destination, go back where
-  the screen was opened from, with a short flash that says what changed —
-  follow the wording of its siblings — and say so in your summary.
-- **States:** every state the brief lists renders: empty, partial, complete,
-  error. A read model with no events is a state, not a crash.
-- **Tables:** the row isn't clickable; the name is a link, and an action the
-  mockup puts on the row stays its own button.
-- **Dates, money and numbers** through the project's formatting helpers if it
-  has them; never shift a time zone by hand.
-- **Copy** in the project's language, from the board (the screen's
-  `description`, mockup text that isn't sample data) and the brief. Never
-  claim more than the domain does.
-- **What the domain does not give you stays out.** If the screen can't work
-  without it, stop (`request-feedback`); don't fake it in the screen and don't
-  change the Context.
-- **No prose:** no `@moduledoc`, no `@doc`; a comment only for what the board
-  doesn't carry.
+- **Through the model only.** Every value comes from `@datumo` (`view`,
+  `rows`, `columns`, `actions`, `fields`, `errors`, `refusal`, `allowed?`) or
+  `@form`; nothing reads the store, nothing calls a slice's modules.
+- **Never decide access in the page.** It asks `can?` and the model refuses
+  anyway; a role that can't do something never sees it.
+- **A form is the command's** (`@form`, `as: "command"`): generated fields
+  never appear; errors under their field, in the model's words.
+- **States:** every state the brief lists renders: empty (`@datumo.empty`),
+  refused, the view's rows, a record or none.
+- **Copy** in the project's language, from the board and the brief; words
+  that belong to the model go in its vocabulary, not in the page.
+- **No prose:** no `@moduledoc` changes beyond what's there; a comment only
+  for what the board doesn't carry.
 
 ## How you check it
 
-The kit writes only scenario tests: **no LiveView tests go in `test/`.** Check
-the screen with a throwaway script outside the project, run with
-`MIX_ENV=test mix run --no-start <script>`:
-
-```elixir
-{:ok, _} = Application.ensure_all_started([:phoenix, :phoenix_live_view, :phoenix_pubsub])
-{:ok, _} = Phoenix.PubSub.Supervisor.start_link(name: MyApp.PubSub)
-{:ok, _} = MyAppWeb.Endpoint.start_link()
-import Phoenix.LiveViewTest, only: [rendered_to_string: 1]
-mk = fn extra -> %Phoenix.LiveView.Socket{assigns: Map.merge(%{__changed__: %{}, flash: %{}, live_action: nil}, extra)} end
-html = fn mod, s -> rendered_to_string(mod.render(s.assigns)) end
-```
-
-- Add whatever the router's `on_mount` puts in the assigns (a current user or
-  scope): read it from a sibling LiveView.
-- `mount` usually reads the store, which isn't up: build the socket's assigns
-  by hand with a read model shaped like the Context's return, and call
-  `render/1`, `handle_event/3` and `handle_params/3` directly.
-- Render every state of the brief; for a form, the empty submit (every
-  required field's message), one bad value per validation, and a valid submit.
-  A valid submit reaching the store raises (no `Fact.Registry`) — that counts
-  as "reaches the store".
-- A Context that reads the store **before** building its changeset can't show
-  submit-time field errors without a store: check them through `phx-change`,
-  and report the Context — it should call `new/2` first.
-- Then the checks: `mix compile --warnings-as-errors`, `mix format --check-formatted`, `mix test`.
-
-The browser check — the real page, every state — is the reviewer's or the
-product owner's QA, not yours.
+- `mix datumo.live.check`: every served slice has a page, every page names a
+  slice the model serves.
+- A LiveView test of the page when the brief asks for behaviour beyond the
+  default (`Phoenix.LiveViewTest`, signed in as the slice's actor: the
+  app's tests show how).
+- In the browser, as the actor and as someone who may not: every state of the
+  brief.
+- `mix compile --warnings-as-errors`, `mix format --check-formatted`,
+  `mix test`.
 
 ## When you're done
 
-Report, in a few lines: the route and LiveView, each state you rendered and
-how you checked it, every place you had to decide something the brief didn't
-say, and anything you stopped on.
+Report in a few lines: the page, what the default already did, what you
+changed and where (page, model words asked for, components), each state you
+checked and how, and anything you stopped on.

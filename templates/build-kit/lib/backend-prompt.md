@@ -85,19 +85,21 @@ and steps 10–16.
 
 ## The screen pass (a Waiting slice)
 
-The domain, its Context, its tests and its brief at `docs/screens/<slice>.md`
-are built and committed. Don't change them: if the screen can't be built
-without a change to the domain, that's a decision — escalate it (below).
+The slice, its leaves, its scenarios, its default page
+(`lib/<app>_web/pages/…`, written by `mix datumo.live.gen.page`) and its
+brief at `docs/screens/<slice>.md` are built and committed. Don't change the
+model or the leaves: if the screen needs that (a word, a column, a next
+step), that's a decision — escalate it (below).
 
 1. Steps 0–6 above as usual: context, learnings, branch, the slice.json.
 2. Invoke `/build-screen` and follow it **completely**. It reads the brief,
-   the slice, the board mockup and the project's visual language, builds the
-   LiveView and checks it with a throwaway script.
+   the page as it is, the slice, the board mockup and the project's visual
+   language, and changes the page only where the default isn't the brief's.
 3. **The review.** Spawn a reviewer: a fresh subagent that hasn't seen your
-   work. Give it the slice's title, the brief's path, the LiveView's path and
-   the screen node's id, and ask it to check the LiveView against the brief,
-   the mockup (`get_node`, `meta.pages`) and the `build-screen` skill, to rerun
-   a render check, and to answer with a list of findings — file:line, what,
+   work. Give it the slice's title, the brief's path, the page's path and
+   the screen node's id, and ask it to check the page against the brief,
+   the mockup (`get_node`, `meta.pages`) and the `build-screen` skill, to run
+   `mix datumo.live.check` and the page's tests, and to answer with a list of findings — file:line, what,
    why — or «no findings». It reads and checks; it doesn't edit. Fix every
    finding that is right; for one you don't fix, record why with
    `npx @eventmodelers/cli info "<why>" --kind decision`.
