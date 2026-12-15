@@ -44,6 +44,13 @@ code you get:
 - **Who may call it.** The actor lane its screen sits in, through
   `.build-kit/access.json` (`{"Librarian": "librarian"}`): the lane's label →
   the access name in the model. A lane missing from it is the person's to add.
+- **Who uses the system.** The model's `actors` (Datumo 0.7.61) are the
+  access names, in a person's words (`.build-kit/actors.json`, else the
+  first lane's label), with the lanes each stands for:
+  `node .build-kit/lib/gen-actors.cjs --run`. Once the model declares them,
+  `gen-slice.cjs` declares a new slice's actor with it. What an actor's home
+  shows (`home:`) is the person's choice, never the board's: re-declaring
+  keeps it.
 - **Order.** None, for events: before each turn `sync-events.cjs` puts
   every event of a slice in Planned or later in the model's contract (an
   `event` in its chapter, its module in its producer's folder), so views read

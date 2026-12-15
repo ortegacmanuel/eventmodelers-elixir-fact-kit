@@ -9,12 +9,14 @@
 !.build-kit/LEARNED.md
 !.build-kit/AGENTS.md
 !.build-kit/access.json
+!.build-kit/actors.json
 !.build-kit/screen-brief-example.md
 !.build-kit/lib/
 .build-kit/lib/*
 !.build-kit/lib/*.md
 !.build-kit/lib/board.cjs
 !.build-kit/lib/gen-slice.cjs
+!.build-kit/lib/gen-actors.cjs
 !.build-kit/lib/sync-events.cjs
 !.build-kit/lib/datumo-reference.cjs
 !.build-kit/lib/scenarios_from_board.exs

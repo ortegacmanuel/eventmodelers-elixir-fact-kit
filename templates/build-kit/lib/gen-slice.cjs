@@ -8,7 +8,9 @@
 // calls: `mix datumo.gen.state_change`, `…state_view` or `…automation`, with
 // its chapter, command, events, fields, tags, access, processor and to-do
 // view; then a `mix datumo.gen.reads` for each view already built that the
-// board says reads an event this slice produces. `--run` runs them (no
+// board says reads an event this slice produces; when the model declares
+// actors and the slice's access isn't one yet, the `mix datumo.gen.actor`
+// that declares it (gen-actors.cjs). `--run` runs them (no
 // shell), `--json` prints them as JSON.
 //
 // The app's model (`mix datumo.model`, run here; `--model file.json` to give
@@ -45,8 +47,10 @@
 //   * access: the screen's actor lane through `.build-kit/access.json`.
 
 const fs = require("fs");
+const path = require("path");
 const { execFileSync } = require("child_process");
 const board = require("./board.cjs");
+const actors = require("./gen-actors.cjs");
 const { list, inbound, snake } = board;
 
 const MODULE = /^[A-Z][A-Za-z0-9]*$/;
@@ -100,7 +104,7 @@ function boardReads(json, originals) {
 
 // The calls for `json`: `{calls}`, `{waits}` or `{problems}`. `model` is the
 // app's (`mix datumo.model`), or null to take the board as it is.
-function plan(json, { jsons = [json], originals, access, model = null }) {
+function plan(json, { jsons = [json], originals, access, model = null, words = {} }) {
   const app = model && built(model);
   if (app && app.slices.has(json.title)) {
     return { problems: [`${json.title} is in the model already: nothing to generate`] };
@@ -108,7 +112,18 @@ function plan(json, { jsons = [json], originals, access, model = null }) {
 
   const result = call(json, { originals, access, app });
   if (result.problems || result.waits) return result;
-  return { calls: [result.args] };
+  return { calls: [result.args, ...newActor(result.args, access, model, words)] };
+}
+
+// When the model declares actors and the slice's access isn't one yet, the
+// call that declares it (gen-actors.cjs's), so Datumo's `:actors` rule holds.
+function newActor(args, access, model, words) {
+  const at = args.indexOf("--access");
+  const name = at >= 0 ? args[at + 1] : null;
+  const declared = (model && model.actors) || [];
+  if (!name || !access || declared.length === 0 || name === "public") return [];
+  if (declared.some((a) => a.name === name)) return [];
+  return actors.plan(access.table, words, null).filter((c) => c[1] === name);
 }
 
 // A board field as a generator's `name:type[:mark]`, or null (said).
@@ -285,7 +300,9 @@ function main(argv) {
   if (modelFile) model = JSON.parse(fs.readFileSync(modelFile, "utf8"));
   else if (!flags.has("--no-model")) model = board.appModel();
 
-  const result = plan(json, { jsons, originals, access: board.accessTable(slicesDir), model });
+  const wordsFile = path.resolve(slicesDir, "..", "actors.json");
+  const words = fs.existsSync(wordsFile) ? JSON.parse(fs.readFileSync(wordsFile, "utf8")) : {};
+  const result = plan(json, { jsons, originals, access: board.accessTable(slicesDir), model, words });
   if (result.problems) {
     console.error(`${title}: the generators can't build it as the board and the app have it:`);
     for (const p of result.problems) console.error(`  * ${p}`);

@@ -21,7 +21,7 @@ git config user.name kit && git config user.email kit@example.com
 
 mkdir -p .build-kit/lib
 cp -r "$KIT/test/fixtures/lending/." .build-kit/
-cp "$KIT"/templates/build-kit/lib/{board.cjs,gen-slice.cjs,sync-events.cjs,datumo-reference.cjs,scenarios_from_board.exs} .build-kit/lib/
+cp "$KIT"/templates/build-kit/lib/{board.cjs,gen-slice.cjs,gen-actors.cjs,sync-events.cjs,datumo-reference.cjs,scenarios_from_board.exs} .build-kit/lib/
 cat "$KIT/templates/root/.gitignore" >>.gitignore
 echo "<!-- Generated from the slice-state event log. -->" >.build-kit/AGENTS.md
 git add -A && git commit -qm "app and build kit"
@@ -92,5 +92,12 @@ rm leaves.txt
 # The model against the board.
 node .build-kit/lib/datumo-reference.cjs --include "Add book" --include "Lend book" --include "Overdue loans" --include "Send reminder"
 mix datumo.validate --reference .build-kit/model.json
+
+# Who uses it: the lanes' access names as the model's actors, and the
+# :actors rule holds.
+node .build-kit/lib/gen-actors.cjs --run
+grep -q 'actor :librarian, "Librarian", lanes: \["Librarian"\]' lib/shop/model.ex
+mix format --check-formatted
+mix test
 
 echo "e2e: the kit built the board's four slices in reverse order"

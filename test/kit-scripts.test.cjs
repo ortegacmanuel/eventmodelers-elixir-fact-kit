@@ -394,3 +394,46 @@ test("gen-slice: the paths a run wrote are the ones listed after it, not before"
   assert.deepStrictEqual(changed(before, after), ["lib/shop/model.ex", "lib/shop/slices/add_book/add_book.ex"]);
   assert.deepStrictEqual(changed("", "R  old.ex -> lib/shop/new.ex\n"), ["lib/shop/new.ex"]);
 });
+
+// gen-actors: the lanes' access names as the app's actors.
+const actors = require(path.join(lib, "gen-actors.cjs"));
+
+test("gen-actors: an actor per access name, its lanes, its words; the model's only", () => {
+  const table = {
+    "Exportador · cooperativa": "exportador",
+    Visitante: "public",
+    "Quien escanea el saco": "public",
+    Admin: "admin",
+    Sembrador: "system",
+    Importador: "importador",
+  };
+  const model = {
+    chapters: [{ name: "C", slices: [{ name: "A", access: "exportador" }, { name: "B", access: "admin" }] }],
+  };
+
+  assert.deepStrictEqual(actors.plan(table, { admin: "Administración" }, model), [
+    ["datumo.gen.actor", "admin", "Administración", "--lane", "Admin"],
+    ["datumo.gen.actor", "exportador", "Exportador · cooperativa", "--lane", "Exportador · cooperativa"],
+    ["datumo.gen.actor", "public", "Visitante", "--lane", "Visitante", "--lane", "Quien escanea el saco"],
+  ]);
+
+  // Without the app's model, every access name the table has.
+  assert.deepStrictEqual(
+    actors.plan(table, {}, null).map((c) => c[1]),
+    ["exportador", "public", "admin", "importador"]
+  );
+});
+
+test("gen-slice: a slice whose access isn't a declared actor yet declares it", () => {
+  const b = genBoard();
+  const declared = { chapters: [], actors: [{ name: "member", label: "Member" }] };
+  const result = plan(b.json("Lend book"), { ...b.ctx(declared), words: { librarian: "Librarian" } });
+  assert.deepStrictEqual(result.calls.slice(1), [
+    ["datumo.gen.actor", "librarian", "Librarian", "--lane", "Librarian"],
+  ]);
+
+  // A model without actors, or with this one: only the slice.
+  assert.strictEqual(plan(b.json("Lend book"), b.ctx({ chapters: [] })).calls.length, 1);
+  const has = { chapters: [], actors: [{ name: "librarian", label: "L" }] };
+  assert.strictEqual(plan(b.json("Lend book"), b.ctx(has)).calls.length, 1);
+});

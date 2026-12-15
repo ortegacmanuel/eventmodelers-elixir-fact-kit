@@ -34,7 +34,11 @@ only its own files; its `.gitignore` lines are merged with the app's.
 
 Then tell the kit who may call what: `.build-kit/access.json` maps each actor
 lane on the board to an access name in the model (`{"Librarian":
-"librarian"}`). **Commit the install** (`git add -A && git commit -m "build
+"librarian"}`). Optionally `.build-kit/actors.json` says each access name
+in a person's words, in the order people are matched in (`{"librarian":
+"Librarian", "member": "Member"}`); then `node .build-kit/lib/gen-actors.cjs
+--run` declares the model's actors (Datumo 0.7.61), each with the lanes it
+stands for. **Commit the install** (`git add -A && git commit -m "build
 kit"`): a build turn refuses to start on uncommitted files, since a slice's
 commit may touch only its own folder. And mark slices `Planned` on the board.
 
@@ -43,6 +47,7 @@ commit may touch only its own folder. And mark slices `Planned` on the board.
 | | |
 |---|---|
 | `.build-kit/lib/gen-slice.cjs` | a board slice as the `mix datumo.gen.*` calls that add it: names, field types, tags, generated and optional fields, access, a view's reads, an automation's processor and to-do view |
+| `.build-kit/lib/gen-actors.cjs` | the board's actor lanes as the model's `actors` (`mix datumo.gen.actor`): one per access name, its lanes and words; only those the app's slices name; an actor's home stays the app's |
 | `.build-kit/lib/sync-events.cjs` | the board's events into the model's contract before each turn: every event of a slice in Planned or later, in its chapter, its module in its producer's folder; gaps in the committed design said |
 | `.build-kit/lib/scenarios_from_board.exs` | a slice's board scenarios as its `scenarios.ex`, example values cast to each field's type |
 | `.build-kit/lib/datumo-reference.cjs` | the board's built slices as a Datumo reference model (`.build-kit/model.json`), which `mix datumo.validate` compares with the model in code |
@@ -62,7 +67,8 @@ For a Planned slice the loop runs `backend-prompt.md`:
 0. `node .build-kit/lib/sync-events.cjs --run` — the contract: the board's
    events the model doesn't have yet, committed as `contract: …`.
 1. `node .build-kit/lib/gen-slice.cjs "<Slice>" --run` — the generators add
-   the slice to the model and write its modules, leaves as stubs. What the
+   the slice to the model and write its modules, leaves as stubs (and, when
+   the model declares actors, the slice's actor if it's a new one). What the
    board doesn't say clearly enough stops it, and the agent asks on the
    board instead of guessing.
 2. `mix run --no-start .build-kit/lib/scenarios_from_board.exs "<Slice>" --write`
