@@ -32,8 +32,10 @@
 // The board's notions, as Datumo's generators take them:
 //
 //   * a command or an event is its module name, then `name:type` fields.
-//     The board's title must already be a module name (`LendBook`); an
-//     event's title is its type, verbatim.
+//     An event's title must already be a module name (`BookLent`): it's its
+//     type, verbatim. A command's title is its module (`LendBook`) or a
+//     readable title the module is made from (`Lend a book` → `LendABook`),
+//     then kept as the command's name (`--command-name`).
 //   * field names: `bookId` → `book_id`. Types: String, UUID → string;
 //     Int, Long → integer; Double → float; Decimal → decimal; Boolean →
 //     boolean; Date → date; DateTime → utc_datetime; Time → time; a field
@@ -53,7 +55,7 @@ const path = require("path");
 const { execFileSync } = require("child_process");
 const board = require("./board.cjs");
 const actors = require("./gen-actors.cjs");
-const { list, inbound, snake } = board;
+const { list, inbound, snake, moduleName } = board;
 
 const MODULE = /^[A-Z][A-Za-z0-9]*$/;
 const FIELD = /^[a-z_][a-z0-9_]*$/;
@@ -164,20 +166,34 @@ function fieldSpec(f, role, say) {
   return [name, type, ...marks].join(":");
 }
 
+// A command's module: its title when it's a module name (`LendBook`), or the
+// module a readable title makes (`Lend a book` → `LendABook`), the title then
+// kept as the command's name in the model (`--command-name`). An event's title
+// is its type, so it has to be a module name already.
+function commandModule(title) {
+  if (MODULE.test(title || "")) return title;
+  const derived = moduleName(title);
+  return MODULE.test(derived) ? derived : null;
+}
+
 // A board command or event as a generator's `Module field:type…`.
 function elementSpec(e, role, originals, say) {
   const source = e.elementCopy === true ? originals.get(e.id) || e : e;
-  if (!MODULE.test(e.title || "")) {
+  const isCommand = role.startsWith("command");
+  const module = isCommand ? commandModule(e.title) : e.title;
+  if (!MODULE.test(module || "")) {
     say(
-      `${role} ${JSON.stringify(e.title)} isn't a module name (LendBook): the generators take the ` +
-        `board's title as the module${role.startsWith("event") ? " and the event's type" : ""}`
+      isCommand
+        ? `${role} ${JSON.stringify(e.title)} makes no module name (LendBook): give it a title with letters`
+        : `${role} ${JSON.stringify(e.title)} isn't a module name (LendBook): the generators take the ` +
+            "board's title as the module and the event's type"
     );
   }
   if (role.startsWith("event") && board.aliases(source).size > 0) {
     say(`${role} ${e.title}: a tag named otherwise than its field (\`tag x: y\`) isn't a generator's yet`);
   }
   const fields = list(source.fields).map((f) => fieldSpec(f, `${role} ${e.title}`, say));
-  return [e.title, ...fields].join(" ");
+  return [module || e.title, ...fields].join(" ");
 }
 
 // The generator call for `json`, or `{problems}`.
@@ -204,7 +220,11 @@ function call(json, { originals, access, app = null }) {
       );
     }
     const args = [];
-    if (commands[0]) args.push("--command", element(commands[0], "command"));
+    if (commands[0]) {
+      args.push("--command", element(commands[0], "command"));
+      const title = commands[0].title;
+      if (title && !MODULE.test(title) && commandModule(title)) args.push("--command-name", title);
+    }
     for (const e of events) args.push("--event", element(e, "event"));
     return args;
   };

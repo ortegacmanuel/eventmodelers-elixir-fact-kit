@@ -217,7 +217,7 @@ function genBoard() {
   });
   write("odd", {
     title: "Odd", sliceType: "STATE_CHANGE",
-    commands: [{ id: "c3", title: "do it", fields: [{ name: "x", type: "Money" }] }],
+    commands: [{ id: "c3", title: "¿?", fields: [{ name: "x", type: "Money" }] }],
     events: [],
   });
   fs.writeFileSync(path.join(root, "access.json"), JSON.stringify({ Librarian: "librarian" }));
@@ -300,7 +300,7 @@ test("gen-slice: an automation waits for its to-do view, a slice; then takes its
 test("gen-slice: what the generators can't say stops it, every reason given", () => {
   const b = genBoard();
   const { problems } = plan(b.json("Odd"), b.ctx(null));
-  assert.match(problems.join("\n"), /command "do it" isn't a module name/);
+  assert.match(problems.join("\n"), /command "¿\?" makes no module name/);
   assert.match(problems.join("\n"), /the type "Money", which the kit doesn't map/);
   assert.match(problems.join("\n"), /the command produces no event/);
 
@@ -378,6 +378,36 @@ test("sync: the shape of a spec, and a slice's module name", () => {
     tags: ["book"],
   });
   assert.strictEqual(moduleName("Añadir libro · rápido"), "AnadirLibroRapido");
+});
+
+test("gen-slice: a readable command title makes the module and stays the command's name", () => {
+  const b = genBoard();
+  // The board renames the command: its events' links name it the new way.
+  const json = JSON.parse(JSON.stringify(b.json("Lend book")).split('"LendBook"').join('"Prestar un libro · ya"'));
+  const result = plan(json, b.ctx(null));
+  assert.deepStrictEqual(result.problems, undefined);
+  const { calls } = result;
+  const args = calls[0];
+  assert.strictEqual(args[args.indexOf("--command") + 1].split(" ")[0], "PrestarUnLibroYa");
+  assert.strictEqual(args[args.indexOf("--command-name") + 1], "Prestar un libro · ya");
+
+  // A module-name title needs no name.
+  assert.ok(!plan(b.json("Lend book"), b.ctx(null)).calls[0].includes("--command-name"));
+});
+
+test("sync: an Informational slice is the board's record, not the design: its events stay out", () => {
+  const b = syncBoard({ "Lend book": "Informational", "Send reminder": "Planned" });
+  const { declare, problems } = b.run(appModel([]));
+  assert.deepStrictEqual(declare.map((d) => d.type), ["ReminderSent"]);
+  assert.deepStrictEqual(problems, []);
+});
+
+test("sync: a type the model retired is never put back, and a slice producing it is said", () => {
+  const b = syncBoard({ "Lend book": "Planned", "Send reminder": "Planned" });
+  const model = { ...appModel([]), retired: [{ type: "BookLent", because: "fields" }] };
+  const { declare, problems } = b.run(model);
+  assert.deepStrictEqual(declare.map((d) => d.type), ["ReminderSent"]);
+  assert.match(problems[0], /Lend book: BookLent is retired in the model/);
 });
 
 test("sync: a stub's events can't be seen: said, and a gap says why it may be one", () => {

@@ -27,9 +27,15 @@ before your first leaf. What follows is only what this kit adds: the board.
 `gen-slice.cjs`'s header has the whole mapping; the parts that decide what
 code you get:
 
-- **Names.** A command's or an event's board title is its module name
-  (`LendBook`), and an event's title is its type. A title that isn't a module
-  name is refused: the board is fixed, not the code.
+- **Names.** An event's board title is its module name and its type
+  (`BookLent`); a title that isn't a module name is refused: the board is
+  fixed, not the code. A command's title is its module name (`LendBook`), or
+  a readable title the module is made from (`Prestar un libro` →
+  `PrestarUnLibro`, accents and punctuation dropped), kept in the model as
+  the command's name.
+- **Informational slices** are the board's record (a tombstone, a retired
+  view): never built, and their events never put in the model. An event the
+  model lists as `retired` is never put back either.
 - **Fields.** `bookId` → `book_id`. `UUID` and `String` → `:string`,
   `DateTime` → `:utc_datetime`, `Int` → `:integer`, `Double` → `:float`, a
   field with subfields → `:map`; cardinality `List` → `{:array, type}`.

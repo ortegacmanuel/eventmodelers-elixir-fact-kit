@@ -43,23 +43,19 @@ const board = require("./board.cjs");
 const { elementSpec, built, boardReads } = require("./gen-slice.cjs");
 const { list } = board;
 
-// Before Planned: drafts, not the design the team committed to.
+// Before Planned: drafts, not the design the team committed to. A slice in
+// Informational is the board's record, not the design either, and an event
+// the model lists as retired is never put back in the contract.
 const DRAFT = new Set(["Created", "Ready"]);
-const committed = (json) => Boolean(json.status) && !DRAFT.has(json.status);
+// Informational: on the board for the record (a tombstone, a retired view, a
+// note), never to build.
+const RECORD = new Set(["Informational"]);
+const committed = (json) => Boolean(json.status) && !DRAFT.has(json.status) && !RECORD.has(json.status);
 const producers = new Set(["STATE_CHANGE", "AUTOMATION"]);
 const ELEMENTS = ["commands", "events", "readmodels", "processors", "screens", "specifications"];
 const isStub = (json) => !ELEMENTS.some((key) => key in json);
 
-// `Add book` → `AddBook`, as Datumo names a slice's modules.
-function moduleName(title) {
-  return title
-    .normalize("NFD")
-    .replace(/\p{Mn}/gu, "")
-    .split(/[^A-Za-z0-9]+/)
-    .filter(Boolean)
-    .map((w) => w[0].toUpperCase() + w.slice(1))
-    .join("");
-}
+const { moduleName } = board;
 
 // `BookAdded book_id:string:tag title:string` → its fields and tag names,
 // as the model's JSON has them.
@@ -89,6 +85,8 @@ function sync(jsons, originals, model) {
   for (const chapter of list(model && model.chapters)) {
     for (const e of list(chapter.events)) contract.set(e.name, { chapter: chapter.name, ...e });
   }
+  // Retired in the model: its type is never put back, whatever the board says.
+  const retired = new Set(list(model && model.retired).map((r) => r.type));
   const producedInModel = new Set();
   for (const slice of app.slices.values()) for (const e of list(slice.produces)) producedInModel.add(e.name);
 
@@ -100,6 +98,10 @@ function sync(jsons, originals, model) {
   for (const json of toBuild.filter((j) => producers.has(j.sliceType))) {
     for (const e of board.producedEvents(json)) {
       if (e.elementCopy === true || producedInModel.has(e.title)) continue;
+      if (retired.has(e.title)) {
+        problems.push(`${json.title}: ${e.title} is retired in the model: a retired type isn't produced again; name the new event otherwise`);
+        continue;
+      }
       const said = [];
       const spec = elementSpec(e, "event", originals, (m) => said.push(m));
       const chapter = json.chapter || json.context;

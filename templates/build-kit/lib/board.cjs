@@ -9,6 +9,18 @@ const path = require("path");
 const { execFileSync } = require("child_process");
 
 const list = (value) => (Array.isArray(value) ? value : []);
+
+// `Add book` → `AddBook`, as Datumo names a slice's modules (accents and
+// punctuation dropped: `Añadir libro · rápido` → `AnadirLibroRapido`).
+function moduleName(title) {
+  return String(title || "")
+    .normalize("NFD")
+    .replace(/\p{Mn}/gu, "")
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean)
+    .map((w) => w[0].toUpperCase() + w.slice(1))
+    .join("");
+}
 const byTitle = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 function sliceFiles(dir) {
@@ -139,6 +151,7 @@ function appModel() {
 module.exports = {
   appModel,
   list,
+  moduleName,
   byTitle,
   sliceFiles,
   load,
