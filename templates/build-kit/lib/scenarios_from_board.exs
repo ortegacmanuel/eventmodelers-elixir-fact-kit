@@ -32,8 +32,9 @@
 #
 # Without `--write` it prints the file. Anything it can't place (a field the
 # struct doesn't have) is said on stderr. An event of the model's contract
-# (`sync-events.cjs` puts the board's there) is used like a produced one; a
-# scenario naming an event the model has neither way is a gap in the board
+# (`sync-events.cjs` puts the board's there) is used like a produced one, and
+# a retired one (`retired/2`) is given as the map FACT appends; a scenario
+# naming an event the model has none of these ways is a gap in the board
 # (`gap:` on stderr, exit status 1): nothing is written.
 
 defmodule ScenariosFromBoard do
@@ -51,6 +52,10 @@ defmodule ScenariosFromBoard do
       slices: slices,
       jsons: jsons,
       events: events(model_module.__datumo_model__(), slices),
+      # Retired events are still facts on disk: a view's scenario may give
+      # them (the view keeps reading the old records). They have no struct,
+      # so they're given as the map FACT appends.
+      retired: for(r <- Map.get(model_module.__datumo_model__(), :retired, []), do: r.type),
       fields: field_defs(jsons),
       write?: "--write" in flags
     }
@@ -108,7 +113,7 @@ defmodule ScenariosFromBoard do
 
     # Every event a scenario names is the model's, produced or in its
     # contract; one that isn't is the board's gap, never a wait.
-    known = MapSet.new(Map.keys(base.events) ++ Enum.map(slice.produces, & &1.name))
+    known = MapSet.new(Map.keys(base.events) ++ Enum.map(slice.produces, & &1.name) ++ base.retired)
     specs = board["specifications"] || []
 
     gaps =
@@ -161,14 +166,31 @@ defmodule ScenariosFromBoard do
   # A scenario's element can come with its id but no title or type: the
   # element it names, by id, gives them.
   # A copy names its original too (`linkedId`): a scenario may name either.
+  # An event that is only context in a chapter (a copy no slice of it
+  # produces) is in no slice's `events`, but the views and commands that
+  # depend on it name it in their `dependencies`; those are the fallback.
   defp element_names(jsons) do
-    for json <- jsons,
-        {key, type} <- @element_types,
-        element <- json[key] || [],
-        (element["title"] || "") != "",
-        id <- Enum.reject([element["id"], element["linkedId"]], &is_nil/1),
-        into: %{},
-        do: {id, {element["title"], type}}
+    own =
+      for json <- jsons,
+          {key, type} <- @element_types,
+          element <- json[key] || [],
+          (element["title"] || "") != "",
+          id <- Enum.reject([element["id"], element["linkedId"]], &is_nil/1),
+          into: %{},
+          do: {id, {element["title"], type}}
+
+    depended =
+      for json <- jsons,
+          key <- Map.keys(@element_types),
+          element <- json[key] || [],
+          dep <- element["dependencies"] || [],
+          (dep["title"] || "") != "" and dep["id"] != nil,
+          type = dep["elementType"],
+          type in Map.values(@element_types),
+          into: %{},
+          do: {dep["id"], {dep["title"], type}}
+
+    Map.merge(depended, own)
   end
 
   defp named_specs(json, names) do
