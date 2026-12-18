@@ -123,6 +123,9 @@ test("a copy of another slice's command or view is a repeat, whatever its status
     title: "Lend from an action", status: "Informational", sliceType: "STATE_CHANGE", chapter: "Focus",
     commands: [{ id: "c1", title: "LendBook", elementCopy: true }],
     screens: [{ id: "s2", title: "Action", lane: "Member" }],
+    specifications: [
+      { title: "lends from an action", given: [], when: [{ type: "COMMAND", title: "LendBook" }], then: [{ type: "EVENT", title: "BookLent" }] },
+    ],
   });
   put("returns_again", {
     title: "Returns again", status: "Done", sliceType: "STATE_CHANGE", chapter: "Focus",
@@ -153,6 +156,10 @@ test("a copy of another slice's command or view is a repeat, whatever its status
   const model = JSON.parse(fs.readFileSync(path.join(root, ".build-kit", "model.json"), "utf8"));
   const focus = model.chapters.find((c) => c.name === "Focus");
   assert.deepStrictEqual(focus.slices, [{ name: "Lend from an action", type: "repeat", repeats: "Lend book" }]);
+  const lendSlice = model.chapters.find((c) => c.name === "Lending").slices.find((s) => s.name === "Lend book");
+  assert.deepStrictEqual(lendSlice.scenarios.at(-1), {
+    name: "lends from an action", given: [], when: "LendBook", then: ["BookLent"],
+  }, "a repeat's scenarios are the original's");
 
   const { plan } = require(path.join(lib, "gen-slice.cjs"));
   const board_ = require(path.join(lib, "board.cjs"));

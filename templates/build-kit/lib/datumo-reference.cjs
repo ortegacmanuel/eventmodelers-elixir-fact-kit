@@ -28,7 +28,9 @@
 //     narrative steps `Informational` as often as `Done`). It's reported,
 //     not written, when its original isn't built, or when its lane gives it
 //     other access than the original's: a step with access of its own is a
-//     slice of its own.
+//     slice of its own. The scenarios the board draws on a repeat are the
+//     original's (a specification goes with its command or view): they're
+//     added to the original's.
 //   * An event's tags: its fields (and subfields) with `idAttribute: true` or
 //     `tag: true`, named as Datumo.Event names them (`orderId` → `order`).
 //     A tag named otherwise than its field (Datumo's `access: [:token]`) is
@@ -200,8 +202,10 @@ function repeat(json, original) {
     );
     return null;
   }
+  for (const s of scenarios(json)) movedScenarios.push({ to: original.title, scenario: s });
   return { name: json.title, type: "repeat", repeats: original.title };
 }
+const movedScenarios = [];
 
 for (const json of jsons) {
   if (seen.has(json.title)) continue;
@@ -226,6 +230,11 @@ for (const json of jsons) {
   const chapter = json.chapter || json.context || "";
   if (!chapters.has(chapter)) chapters.set(chapter, []);
   chapters.get(chapter).push(s);
+}
+
+for (const { to, scenario } of movedScenarios) {
+  const original = [...chapters.values()].flat().find((s) => s.name === to && s.type !== "repeat");
+  if (original) original.scenarios = [...(original.scenarios || []), scenario];
 }
 
 const model = {
