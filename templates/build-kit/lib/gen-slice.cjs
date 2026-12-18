@@ -122,6 +122,9 @@ function plan(json, { jsons = [json], originals, access, model = null, words = {
   if (original) {
     const chapter = json.chapter || json.context;
     if (!chapter) return { problems: ["the slice has no chapter"] };
+    if (board.retiredChapter(json, jsons)) {
+      return { problems: ["a copy in a retired chapter (all its slices Informational): no repeat there"] };
+    }
     if (app && !app.slices.has(original.title)) {
       return { waits: [`it repeats ${JSON.stringify(original.title)}, which isn't built yet`] };
     }

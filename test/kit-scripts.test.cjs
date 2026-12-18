@@ -140,6 +140,14 @@ test("a copy of another slice's command or view is a repeat, whatever its status
     commands: [{ id: "c1", title: "LendBook", elementCopy: true }],
     screens: [{ id: "s3", title: "Desk", lane: "Staff" }],
   });
+  put("old_lend", {
+    title: "Lend, the old way", status: "Informational", sliceType: "STATE_CHANGE", chapter: "Retired",
+    commands: [{ id: "c7", title: "LendOldWay" }],
+  });
+  put("loans_after_old", {
+    title: "Loans after the old way", status: "Informational", sliceType: "STATE_VIEW", chapter: "Retired",
+    readmodels: [{ id: "r1", title: "Loans", elementCopy: true }],
+  });
   const lend = path.join(slices, "lend", "slice.json");
   const json = JSON.parse(fs.readFileSync(lend, "utf8"));
   json.screens = [{ id: "s1", title: "Lend", lane: "Member" }];
@@ -151,6 +159,7 @@ test("a copy of another slice's command or view is a repeat, whatever its status
   });
   assert.match(run.stdout, /3 built slice\(s\), 2 repeat\(s\)/);
   assert.match(run.stderr, /not a repeat: Returns again: repeats "Return book", which isn't built \(Informational\)/);
+  assert.match(run.stderr, /not a repeat: Loans after the old way: a copy in a retired chapter/);
   assert.match(run.stderr, /not a repeat: Lend as staff: a copy of "Lend book" in another lane \(staff, not member\)/);
 
   const model = JSON.parse(fs.readFileSync(path.join(root, ".build-kit", "model.json"), "utf8"));

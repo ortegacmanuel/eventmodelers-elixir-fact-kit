@@ -28,7 +28,9 @@
 //     narrative steps `Informational` as often as `Done`). It's reported,
 //     not written, when its original isn't built, or when its lane gives it
 //     other access than the original's: a step with access of its own is a
-//     slice of its own. The scenarios the board draws on a repeat are the
+//     slice of its own. Nor in a retired chapter (every slice in it that
+//     isn't a copy is Informational): it records what was taken out, with no
+//     story left to repeat a step in. The scenarios the board draws on a repeat are the
 //     original's (a specification goes with its command or view): they're
 //     added to the original's.
 //   * An event's tags: its fields (and subfields) with `idAttribute: true` or
@@ -189,6 +191,10 @@ const isBuilt = (json) => json.status == null || json.status === "Done" || inclu
 const reported = [];
 
 function repeat(json, original) {
+  if (board.retiredChapter(json, jsons)) {
+    reported.push(`${json.title}: a copy in a retired chapter (all its slices Informational): no repeat there`);
+    return null;
+  }
   if (!isBuilt(original)) {
     reported.push(`${json.title}: repeats ${JSON.stringify(original.title)}, which isn't built (${original.status})`);
     return null;

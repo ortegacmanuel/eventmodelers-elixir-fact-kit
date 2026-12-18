@@ -134,6 +134,14 @@ function repeatOf(json, jsons) {
   return owners.find((j) => j.status === "Done") || owners[0] || null;
 }
 
+// A retired chapter: every slice in it that isn't a copy is Informational
+// (the board's record of what was taken out). No story to repeat a step in.
+function retiredChapter(json, jsons) {
+  const chapter = json.chapter || json.context;
+  const own = jsons.filter((j) => (j.chapter || j.context) === chapter && !repeatOf(j, jsons));
+  return own.length > 0 && own.every((j) => j.status === "Informational");
+}
+
 // The lane label → access name table (`.build-kit/access.json`), or null.
 function accessTable(slicesDir) {
   const file = path.resolve(slicesDir, "..", "access.json");
@@ -178,4 +186,5 @@ module.exports = {
   accessTable,
   laneAccess,
   repeatOf,
+  retiredChapter,
 };
