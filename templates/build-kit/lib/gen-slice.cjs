@@ -49,6 +49,8 @@
 //   * an automation's processor is `--processor`, its INBOUND read model the
 //     `--todo` (`none` when none is drawn).
 //   * access: the screen's actor lane through `.build-kit/access.json`.
+//   * a slice whose command or read model is a copy of another slice's is a
+//     repeat: `mix datumo.gen.repeat "<original>" --as "<title>"`, no code.
 
 const fs = require("fs");
 const path = require("path");
@@ -112,6 +114,28 @@ function plan(json, { jsons = [json], originals, access, model = null, words = {
   const app = model && built(model);
   if (app && app.slices.has(json.title)) {
     return { problems: [`${json.title} is in the model already: nothing to generate`] };
+  }
+
+  // A copy of another slice's command or view: the same step shown again,
+  // a line in the model and no code (Datumo's `repeats`).
+  const original = board.repeatOf(json, jsons);
+  if (original) {
+    const chapter = json.chapter || json.context;
+    if (!chapter) return { problems: ["the slice has no chapter"] };
+    if (app && !app.slices.has(original.title)) {
+      return { waits: [`it repeats ${JSON.stringify(original.title)}, which isn't built yet`] };
+    }
+    const mine = board.laneAccess(json, access).access;
+    const theirs = board.laneAccess(original, access).access;
+    if (mine && theirs && mine !== theirs) {
+      return {
+        problems: [
+          `it's a copy of ${JSON.stringify(original.title)} in another lane (${mine}, not ${theirs}): ` +
+            `a repeat has the original's access; give it its own command or view, or move it`,
+        ],
+      };
+    }
+    return { calls: [["datumo.gen.repeat", original.title, "--as", json.title, "--chapter", chapter]] };
   }
 
   const result = call(json, { originals, access, app });

@@ -53,7 +53,8 @@ function board() {
       { title: "a lent book is listed", given: [{ type: "EVENT", title: "BookLent" }], when: [], then: [{ type: "READMODEL", title: "Loans" }] },
     ],
   });
-  // The same read model on another screen: a copy, drawn without its events.
+  // The same read model on another screen: a copy, drawn without its events,
+  // is the step shown again (a repeat).
   write("loans_again", {
     title: "Loans again", status: "Done", sliceType: "STATE_VIEW", chapter: "Lending",
     readmodels: [{ id: "r1", title: "Loans", elementCopy: true, dependencies: [] }],
@@ -93,9 +94,8 @@ test("datumo-reference writes the built slices in Datumo's format", () => {
     ],
   });
   assert.deepStrictEqual(loans.scenarios, [{ name: "a lent book is listed", given: ["BookLent"] }]);
-  assert.strictEqual(again.scenarios, undefined, "no scenarios on the board, none in the reference");
+  assert.deepStrictEqual(again, { name: "Loans again", type: "repeat", repeats: "Loans" });
   assert.deepStrictEqual(loans.reads, ["BookLent"]);
-  assert.deepStrictEqual(again.reads, ["BookLent"], "a copy reads what its original reads");
   assert.strictEqual(seed.todo, false, "no to-do list drawn: todo :none");
   assert.deepStrictEqual(seed.produces, [{ name: "BookAdded", tags: [] }]);
 });
@@ -110,6 +110,59 @@ test("an event's description names a tag otherwise than its field: `tag access: 
   fs.writeFileSync(file, JSON.stringify(json));
   const [lend] = reference(root).chapters[0].slices;
   assert.deepStrictEqual(lend.produces, [{ name: "BookLent", tags: ["access", "book", "member"] }]);
+});
+
+test("a copy of another slice's command or view is a repeat, whatever its status; reported when it can't be", () => {
+  const root = board();
+  const slices = path.join(root, ".build-kit", ".slices", "lending");
+  const put = (folder, json) => {
+    fs.mkdirSync(path.join(slices, folder), { recursive: true });
+    fs.writeFileSync(path.join(slices, folder, "slice.json"), JSON.stringify(json));
+  };
+  put("lend_from_action", {
+    title: "Lend from an action", status: "Informational", sliceType: "STATE_CHANGE", chapter: "Focus",
+    commands: [{ id: "c1", title: "LendBook", elementCopy: true }],
+    screens: [{ id: "s2", title: "Action", lane: "Member" }],
+  });
+  put("returns_again", {
+    title: "Returns again", status: "Done", sliceType: "STATE_CHANGE", chapter: "Focus",
+    commands: [{ id: "c9", title: "ReturnBook", elementCopy: true }],
+  });
+  put("return", {
+    title: "Return book", status: "Informational", sliceType: "STATE_CHANGE", chapter: "Returns",
+    commands: [{ id: "c9", title: "ReturnBook" }],
+  });
+  put("lend_as_staff", {
+    title: "Lend as staff", status: "Done", sliceType: "STATE_CHANGE", chapter: "Focus",
+    commands: [{ id: "c1", title: "LendBook", elementCopy: true }],
+    screens: [{ id: "s3", title: "Desk", lane: "Staff" }],
+  });
+  const lend = path.join(slices, "lend", "slice.json");
+  const json = JSON.parse(fs.readFileSync(lend, "utf8"));
+  json.screens = [{ id: "s1", title: "Lend", lane: "Member" }];
+  fs.writeFileSync(lend, JSON.stringify(json));
+  fs.writeFileSync(path.join(root, ".build-kit", "access.json"), JSON.stringify({ Member: "member", Staff: "staff" }));
+
+  const run = require("child_process").spawnSync("node", [path.join(lib, "datumo-reference.cjs")], {
+    cwd: root, encoding: "utf8",
+  });
+  assert.match(run.stdout, /3 built slice\(s\), 2 repeat\(s\)/);
+  assert.match(run.stderr, /not a repeat: Returns again: repeats "Return book", which isn't built \(Informational\)/);
+  assert.match(run.stderr, /not a repeat: Lend as staff: a copy of "Lend book" in another lane \(staff, not member\)/);
+
+  const model = JSON.parse(fs.readFileSync(path.join(root, ".build-kit", "model.json"), "utf8"));
+  const focus = model.chapters.find((c) => c.name === "Focus");
+  assert.deepStrictEqual(focus.slices, [{ name: "Lend from an action", type: "repeat", repeats: "Lend book" }]);
+
+  const { plan } = require(path.join(lib, "gen-slice.cjs"));
+  const board_ = require(path.join(lib, "board.cjs"));
+  const { jsons, originals } = board_.load(path.join(root, ".build-kit", ".slices"));
+  const access = board_.accessTable(path.join(root, ".build-kit", ".slices"));
+  const find = (t) => jsons.find((j) => j.title === t);
+  assert.deepStrictEqual(plan(find("Lend from an action"), { jsons, originals, access }).calls, [
+    ["datumo.gen.repeat", "Lend book", "--as", "Lend from an action", "--chapter", "Focus"],
+  ]);
+  assert.match(plan(find("Lend as staff"), { jsons, originals, access }).problems[0], /in another lane/);
 });
 
 test("a scenario's element with only an id takes its title from that element, or a copy's original", () => {

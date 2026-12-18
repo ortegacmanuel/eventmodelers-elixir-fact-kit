@@ -22,6 +22,13 @@
 //     `false` when none is drawn: the system starts it, `todo :none`), the
 //     command and the events it produces.
 //   * A copy (`elementCopy: true`) carries its original's `id`.
+//   * A repeat (Datumo 0.7.75): a slice whose command or read model is a copy
+//     of another slice's is that slice shown again, `{"type": "repeat",
+//     "repeats": "<original>"}`, whatever its status (the board marks such
+//     narrative steps `Informational` as often as `Done`). It's reported,
+//     not written, when its original isn't built, or when its lane gives it
+//     other access than the original's: a step with access of its own is a
+//     slice of its own.
 //   * An event's tags: its fields (and subfields) with `idAttribute: true` or
 //     `tag: true`, named as Datumo.Event names them (`orderId` → `order`).
 //     A tag named otherwise than its field (Datumo's `access: [:token]`) is
@@ -51,7 +58,7 @@
 const fs = require("fs");
 const path = require("path");
 const board = require("./board.cjs");
-const { list, byTitle, inbound, tagName, aliases } = board;
+const { list, byTitle, inbound, tagName, aliases, repeatOf } = board;
 
 const args = process.argv.slice(2);
 const include = new Set();
@@ -176,10 +183,39 @@ const { jsons, originals } = board.load(slicesDir);
 
 const chapters = new Map();
 const seen = new Set();
+const isBuilt = (json) => json.status == null || json.status === "Done" || include.has(json.title);
+const reported = [];
+
+function repeat(json, original) {
+  if (!isBuilt(original)) {
+    reported.push(`${json.title}: repeats ${JSON.stringify(original.title)}, which isn't built (${original.status})`);
+    return null;
+  }
+  const mine = board.laneAccess(json, access_).access;
+  const theirs = board.laneAccess(original, access_).access;
+  if (mine && theirs && mine !== theirs) {
+    reported.push(
+      `${json.title}: a copy of ${JSON.stringify(original.title)} in another lane (${mine}, not ${theirs}): ` +
+        `a repeat has the original's access; with access of its own it's a slice of its own`
+    );
+    return null;
+  }
+  return { name: json.title, type: "repeat", repeats: original.title };
+}
+
 for (const json of jsons) {
-  const built = json.status == null || json.status === "Done";
-  if (!built && !include.has(json.title)) continue;
   if (seen.has(json.title)) continue;
+  const original = repeatOf(json, jsons);
+  if (original) {
+    const r = repeat(json, original);
+    if (!r) continue;
+    seen.add(json.title);
+    const chapter = json.chapter || json.context || "";
+    if (!chapters.has(chapter)) chapters.set(chapter, []);
+    chapters.get(chapter).push(r);
+    continue;
+  }
+  if (!isBuilt(json)) continue;
   const s = slice(json, originals);
   if (!s) continue;
   seen.add(json.title);
@@ -203,8 +239,10 @@ const model = {
 };
 
 fs.writeFileSync(output, JSON.stringify(model, null, 2) + "\n");
-const count = model.chapters.reduce((n, c) => n + c.slices.length, 0);
-console.log(`${output}: ${count} built slice(s) from ${slicesDir}`);
+const all = model.chapters.flatMap((c) => c.slices);
+const repeats = all.filter((s) => s.type === "repeat").length;
+console.log(`${output}: ${all.length - repeats} built slice(s), ${repeats} repeat(s) from ${slicesDir}`);
+for (const r of reported) console.warn(`not a repeat: ${r}`);
 for (const [lane, titles] of unmappedLanes) {
   console.warn(
     `lane ${JSON.stringify(lane)} isn't in ${path.relative(process.cwd(), accessFile)}: ` +

@@ -120,6 +120,20 @@ function producedEvents(json) {
     .sort((a, b) => byTitle(a.title, b.title));
 }
 
+// A repeat (Datumo 0.7.75): a slice whose command (a state change) or read
+// model (a view) is a copy of another slice's: the same step, shown again
+// later in the story. The original slice (the one marked Done first), or
+// null when the slice isn't a copy of another.
+function repeatOf(json, jsons) {
+  const key = { STATE_CHANGE: "commands", STATE_VIEW: "readmodels" }[json.sliceType];
+  const element = key && list(json[key])[0];
+  if (!element || element.elementCopy !== true) return null;
+  const owners = jsons.filter(
+    (j) => j !== json && j.title !== json.title && list(j[key]).some((e) => e.elementCopy !== true && e.id === element.id)
+  );
+  return owners.find((j) => j.status === "Done") || owners[0] || null;
+}
+
 // The lane label → access name table (`.build-kit/access.json`), or null.
 function accessTable(slicesDir) {
   const file = path.resolve(slicesDir, "..", "access.json");
@@ -163,4 +177,5 @@ module.exports = {
   producedEvents,
   accessTable,
   laneAccess,
+  repeatOf,
 };

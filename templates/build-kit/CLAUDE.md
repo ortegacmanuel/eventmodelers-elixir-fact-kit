@@ -36,6 +36,12 @@ code you get:
 - **Informational slices** are the board's record (a tombstone, a retired
   view): never built, and their events never put in the model. An event the
   model lists as `retired` is never put back either.
+- **Repeats.** A slice whose command or read model is a linked copy of
+  another slice's is that step shown again: `gen-slice.cjs` gives
+  `mix datumo.gen.repeat "<original>" --as "<title>"`, a line in the model,
+  no code, whatever the copy's status (`Done` or `Informational`). A copy of
+  a slice that isn't built, or in another lane than its original, is
+  reported: a step with access of its own is a slice of its own.
 - **Fields.** `bookId` → `book_id`. `UUID` and `String` → `:string`,
   `DateTime` → `:utc_datetime`, `Int` → `:integer`, `Double` → `:float`, a
   field with subfields → `:map`; cardinality `List` → `{:array, type}`.
