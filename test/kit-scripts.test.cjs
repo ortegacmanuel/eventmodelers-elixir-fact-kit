@@ -112,6 +112,17 @@ test("an event's description names a tag otherwise than its field: `tag access: 
   assert.deepStrictEqual(lend.produces, [{ name: "BookLent", tags: ["access", "book", "member"] }]);
 });
 
+test("an event drawn into a repeat's view is a read of the original", () => {
+  const root = board();
+  const dir = path.join(root, ".build-kit", ".slices", "lending", "loans_again");
+  const json = JSON.parse(fs.readFileSync(path.join(dir, "slice.json"), "utf8"));
+  json.readmodels[0].dependencies = [dep("INBOUND", "BookReturned", "EVENT")];
+  fs.writeFileSync(path.join(dir, "slice.json"), JSON.stringify(json));
+  const model = reference(root);
+  const loans = model.chapters[0].slices.find((s) => s.name === "Loans");
+  assert.deepStrictEqual(loans.reads, ["BookLent", "BookReturned"]);
+});
+
 test("a copy of another slice's command or view is a repeat, whatever its status; reported when it can't be", () => {
   const root = board();
   const slices = path.join(root, ".build-kit", ".slices", "lending");

@@ -17,7 +17,8 @@
 //     event with the command as an INBOUND dependency). Other events in the
 //     file are a scenario's context.
 //   * STATE_VIEW: the read model and the events it reads (INBOUND events). A
-//     copy drawn without its events reads what its original reads.
+//     copy drawn without its events reads what its original reads. An event
+//     drawn into a repeat's read model is a read of the original too.
 //   * AUTOMATION: the processor, its to-do list (its INBOUND read model, or
 //     `false` when none is drawn: the system starts it, `todo :none`), the
 //     command and the events it produces.
@@ -209,9 +210,13 @@ function repeat(json, original) {
     return null;
   }
   for (const s of scenarios(json)) movedScenarios.push({ to: original.title, scenario: s });
+  // An arrow drawn into a repeat's read model is a read of the original: the
+  // step shows the original's view, later in the story.
+  for (const e of inbound(list(json.readmodels)[0], "EVENT")) movedReads.push({ to: original.title, event: e });
   return { name: json.title, type: "repeat", repeats: original.title };
 }
 const movedScenarios = [];
+const movedReads = [];
 
 for (const json of jsons) {
   if (seen.has(json.title)) continue;
@@ -241,6 +246,11 @@ for (const json of jsons) {
 for (const { to, scenario } of movedScenarios) {
   const original = [...chapters.values()].flat().find((s) => s.name === to && s.type !== "repeat");
   if (original) original.scenarios = [...(original.scenarios || []), scenario];
+}
+
+for (const { to, event } of movedReads) {
+  const original = [...chapters.values()].flat().find((s) => s.name === to && s.type === "state_view");
+  if (original && !(original.reads || []).includes(event)) original.reads = [...(original.reads || []), event].sort(byTitle);
 }
 
 const model = {
