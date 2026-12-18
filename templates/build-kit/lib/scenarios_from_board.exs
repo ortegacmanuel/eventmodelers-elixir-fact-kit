@@ -47,9 +47,16 @@ defmodule ScenariosFromBoard do
     slices = model_module.__datumo_model__() |> Datumo.Model.slices() |> Enum.map(&elem(&1, 1))
     jsons = slice_jsons()
 
+    # A repeat's scenarios on the board are its original's (Datumo 0.7.75).
+    repeats =
+      if function_exported?(Datumo.Model, :repeats, 1),
+        do: model_module.__datumo_model__() |> Datumo.Model.repeats() |> Enum.map(&elem(&1, 1)),
+        else: []
+
     base = %{
       app: app,
       slices: slices,
+      repeats: repeats,
       jsons: jsons,
       events: events(model_module.__datumo_model__(), slices),
       # Retired events are still facts on disk: a view's scenario may give
@@ -62,7 +69,12 @@ defmodule ScenariosFromBoard do
 
     titles =
       if "--all" in flags,
-        do: for(s <- slices, Enum.any?(jsons, &(&1["title"] == s.name and (&1["specifications"] || []) != [])), do: s.name),
+        do:
+          for(
+            s <- slices ++ repeats,
+            Enum.any?(jsons, &(&1["title"] == s.name and (&1["specifications"] || []) != [])),
+            do: s.name
+          ),
         else: titles
 
     if titles == [], do: fail("usage: scenarios_from_board.exs \"<Slice title>\"... [--write] | --all --write")
@@ -102,7 +114,12 @@ defmodule ScenariosFromBoard do
   end
 
   defp generate(title, base) do
-    slice = Enum.find(base.slices, &(&1.name == title)) || throw({:skip, "isn't in the model: declare it first"})
+    repeat = Enum.find(base.repeats, &(&1.name == title))
+    original = if repeat, do: repeat.repeats, else: title
+
+    slice =
+      Enum.find(base.slices, &(&1.name == original)) || throw({:skip, "isn't in the model: declare it first"})
+
     # A slice can be fetched from two contexts (an older chapter keeps a copy):
     # the one marked Done is the slice, as for the reference model.
     board =
@@ -131,21 +148,85 @@ defmodule ScenariosFromBoard do
     if scenarios == [], do: throw({:skip, "no scenarios on the board"})
 
     {module, file} = target(slice, base.slices)
-    source = render(module, title, scenarios, ctx.aliases)
+    path = "lib/#{base.app}/slices/#{folder(slice)}/#{file}"
+    source = render(module, original, scenarios, ctx.aliases)
 
     ctx.warnings |> Enum.reverse() |> Enum.uniq() |> Enum.each(&IO.puts(:stderr, "warning: #{title}: " <> &1))
 
-    if base.write? do
-      path = "lib/#{base.app}/slices/#{folder(slice)}/#{file}"
-      File.write!(path, source)
-      IO.puts("#{path}: #{length(scenarios)} scenario(s)")
+    if repeat do
+      # Added to the original's scenarios, never replacing them: the ones
+      # already there by name stay as they are.
+      {added, merged} = append(path, source)
+
+      if base.write? do
+        File.write!(path, merged)
+        IO.puts("#{path}: #{added} scenario(s) from the repeat #{inspect(title)}")
+      else
+        IO.write(merged)
+      end
     else
-      IO.write(source)
+      write_or_print(base, path, source, scenarios)
     end
 
     :ok
   catch
     {:skip, reason} -> reason
+  end
+
+  defp write_or_print(base, path, source, scenarios) do
+    if base.write? do
+      File.write!(path, source)
+      IO.puts("#{path}: #{length(scenarios)} scenario(s)")
+    else
+      IO.write(source)
+    end
+  end
+
+  # The original's scenarios file with the new scenarios (and the aliases
+  # they need) added at its end.
+  defp append(path, source) do
+    existing = File.read!(path)
+    have = Regex.scan(~r/^  scenario "(.+)" do$/m, existing) |> Enum.map(&Enum.at(&1, 1)) |> MapSet.new()
+    lines = String.split(String.trim_trailing(source), "\n")
+    aliases = Enum.filter(lines, &String.starts_with?(&1, "  alias "))
+    blocks = scenario_blocks(lines)
+    new = Enum.reject(blocks, fn {name, _} -> MapSet.member?(have, name) end)
+
+    old_aliases = existing |> String.split("\n") |> Enum.filter(&String.starts_with?(&1, "  alias ")) |> MapSet.new()
+    last = &(&1 |> String.split(".") |> List.last())
+    taken = MapSet.new(old_aliases, last)
+
+    clashing = for a <- aliases, a not in old_aliases, MapSet.member?(taken, last.(a)), do: a
+    if clashing != [], do: throw({:skip, "its aliases clash with the original's: #{Enum.join(clashing, ", ")}"})
+
+    added_aliases = Enum.reject(aliases, &MapSet.member?(old_aliases, &1))
+    ex = existing |> String.trim_trailing() |> String.split("\n")
+    at = (ex |> Enum.with_index() |> Enum.filter(fn {l, _} -> String.starts_with?(l, "  alias ") end) |> List.last() |> elem(1)) + 1
+    {head, tail} = Enum.split(ex, at)
+    {body, ["end"]} = Enum.split(tail, -1)
+
+    merged =
+      Enum.join(head ++ added_aliases ++ body ++ Enum.flat_map(new, fn {_, b} -> ["" | b] end) ++ ["end"], "\n")
+      |> Code.format_string!(locals_without_parens: Datumo.Model.locals_without_parens())
+      |> IO.iodata_to_binary()
+
+    {length(new), merged <> "\n"}
+  end
+
+  # [{name, lines}] of the rendered file's `scenario` blocks.
+  defp scenario_blocks(lines) do
+    {blocks, current} =
+      Enum.reduce(lines, {[], nil}, fn line, {blocks, current} ->
+        case {Regex.run(~r/^  scenario "(.+)" do$/, line), current} do
+          {[_, name], nil} -> {blocks, {name, [line]}}
+          {nil, {name, ls}} when line == "  end" -> {[{name, Enum.reverse([line | ls])} | blocks], nil}
+          {nil, {name, ls}} -> {blocks, {name, [line | ls]}}
+          {nil, nil} -> {blocks, nil}
+        end
+      end)
+
+    nil = current
+    Enum.reverse(blocks)
   end
 
   defp fail(message) do
