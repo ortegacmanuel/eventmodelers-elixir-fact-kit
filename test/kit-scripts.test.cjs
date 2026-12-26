@@ -556,3 +556,59 @@ test("gen-slice: a slice whose access isn't a declared actor yet declares it", (
   const has = { chapters: [], actors: [{ name: "librarian", label: "L" }] };
   assert.strictEqual(plan(b.json("Lend book"), b.ctx(has)).calls.length, 1);
 });
+
+// The board's order (board-order.cjs), and where new steps go from it.
+const { orderFrom } = require(path.join(lib, "board-order.cjs"));
+
+test("board order: a chapter's slices by column, empty columns and stale borders skipped", () => {
+  const { chapters, problems } = orderFrom({
+    slices: [
+      { id: "a", title: "Return book", chapterId: "ch", chapterTitle: "Lending" },
+      { id: "b", title: "Add book", chapterId: "ch", chapterTitle: "Lending" },
+      { id: "c", title: "Catalogue", chapterId: "ch", chapterTitle: "Lending" },
+      { id: "d", title: "Lost", chapterId: "ch", chapterTitle: "Lending" },
+    ],
+    borders: [
+      { id: "a", meta: { colId: "k4" } },
+      { id: "b", meta: { colId: "k1" } },
+      { id: "c", meta: { colId: "k2" } },
+      { id: "stale", meta: { colId: "k9" } },
+    ],
+    columns: { ch: [{ id: "k0" }, { id: "k1" }, { id: "k2" }, { id: "k3" }, { id: "k4" }] },
+  });
+  assert.deepStrictEqual(chapters, { Lending: ["Add book", "Catalogue", "Return book"] });
+  assert.deepStrictEqual(problems, ["Lending / Lost: no column on the board"]);
+});
+
+test("placement: after the nearest built step before it, else before the nearest after it", () => {
+  const order = { Lending: ["Add book", "Catalogue", "Lend book", "Loans", "Return book"] };
+  const built = new Set(["Add book", "Return book"]);
+  assert.deepStrictEqual(kitBoard.placement(order, "Lending", "Catalogue", built), ["--after", "Add book"]);
+  assert.deepStrictEqual(kitBoard.placement(order, "Lending", "Add book", new Set(["Loans"])), ["--before", "Loans"]);
+  assert.deepStrictEqual(kitBoard.placement(order, "Lending", "Catalogue", new Set()), []);
+  assert.deepStrictEqual(kitBoard.placement(null, "Lending", "Catalogue", built), []);
+});
+
+test("gen-slice: with the board's order, a slice and a repeat go next to their built neighbour", () => {
+  const b = genBoard();
+  const order = { Lending: ["Lend book", "Overdue loans", "Send reminder"] };
+  const model = appModel([
+    { name: "Lend book", type: "state_change", produces: [{ name: "BookLent" }] },
+    { name: "Send reminder", type: "automation", produces: [{ name: "ReminderSent" }] },
+  ]);
+  const [view] = plan(b.json("Overdue loans"), { ...b.ctx(model), order }).calls;
+  assert.deepStrictEqual(view.slice(0, 6), ["datumo.gen.state_view", "Overdue loans", "--chapter", "Lending", "--after", "Lend book"]);
+
+  const [appended] = plan(b.json("Overdue loans"), b.ctx(model)).calls;
+  assert.deepStrictEqual(appended.slice(4, 6), ["--reads", "BookLent,ReminderSent"]);
+});
+
+test("datumo-reference writes a chapter's slices in board order when order.json is there", () => {
+  const root = board();
+  fs.writeFileSync(
+    path.join(root, ".build-kit", "order.json"),
+    JSON.stringify({ chapters: { Lending: ["Seed", "Loans", "Lend book", "Loans again"] } })
+  );
+  const [chapter] = reference(root).chapters;
+  assert.deepStrictEqual(chapter.slices.map((s) => s.name), ["Seed", "Loans", "Lend book", "Loans again"]);
+});

@@ -42,6 +42,14 @@ code you get:
   no code, whatever the copy's status (`Done` or `Informational`). A copy of
   a slice that isn't built, or in another lane than its original, is
   reported: a step with access of its own is a slice of its own.
+- **Order.** The story's order is the board's columns, which `slice.json`
+  doesn't carry: `node .build-kit/lib/board-order.cjs` reads them from the
+  API (read-only) into `.build-kit/order.json`. Run it before a build
+  session and after moving slices on the board. With it, `gen-slice.cjs`
+  places each slice and repeat next to its built neighbour (`--after` /
+  `--before`), whatever order slices are built in; without it, at the
+  chapter's end. Never reorder `model.ex` by hand to fix the order: move the
+  slice on the board, run it again, and say so.
 - **Fields.** `bookId` → `book_id`. `UUID` and `String` → `:string`,
   `DateTime` → `:utc_datetime`, `Int` → `:integer`, `Double` → `:float`, a
   field with subfields → `:map`; cardinality `List` → `{:array, type}`.

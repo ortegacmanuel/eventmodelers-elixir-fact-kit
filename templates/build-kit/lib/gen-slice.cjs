@@ -51,6 +51,10 @@
 //   * access: the screen's actor lane through `.build-kit/access.json`.
 //   * a slice whose command or read model is a copy of another slice's is a
 //     repeat: `mix datumo.gen.repeat "<original>" --as "<title>"`, no code.
+//   * where it goes: with `.build-kit/order.json` (`board-order.cjs`), right
+//     after the nearest step before it on the board that the model has in
+//     its chapter (`--after`), or before the nearest after it (`--before`);
+//     without it, at the chapter's end.
 
 const fs = require("fs");
 const path = require("path");
@@ -85,14 +89,24 @@ const TYPES = {
 // retired.
 function built(model) {
   const slices = new Map();
+  const chapters = new Map();
   const available = new Set([...list(model && model.produced_elsewhere)]);
   for (const r of list(model && model.retired)) available.add(r.type || r.name);
   for (const chapter of list(model && model.chapters)) {
     for (const slice of list(chapter.slices)) slices.set(slice.name, slice);
+    chapters.set(chapter.name, new Set(list(chapter.slices).map((s) => s.name)));
     for (const e of list(chapter.events)) available.add(e.name);
   }
   for (const slice of slices.values()) for (const e of list(slice.produces)) available.add(e.name);
-  return { slices, available };
+  return { slices, available, chapters };
+}
+
+// `--after`/`--before` for `json` in its chapter, from the board's order and
+// the steps the model has there.
+function place(json, order, app) {
+  const chapter = json.chapter || json.context;
+  const here = (app && app.chapters.get(chapter)) || new Set();
+  return board.placement(order, chapter, json.title, here);
 }
 
 // A view's reads, as the board has them: its read model's INBOUND events
@@ -110,7 +124,7 @@ function boardReads(json, originals) {
 
 // The calls for `json`: `{calls}`, `{waits}` or `{problems}`. `model` is the
 // app's (`mix datumo.model`), or null to take the board as it is.
-function plan(json, { jsons = [json], originals, access, model = null, words = {}, pages = false }) {
+function plan(json, { jsons = [json], originals, access, model = null, words = {}, pages = false, order = null }) {
   const app = model && built(model);
   if (app && app.slices.has(json.title)) {
     return { problems: [`${json.title} is in the model already: nothing to generate`] };
@@ -138,11 +152,15 @@ function plan(json, { jsons = [json], originals, access, model = null, words = {
         ],
       };
     }
-    return { calls: [["datumo.gen.repeat", original.title, "--as", json.title, "--chapter", chapter]] };
+    return {
+      calls: [["datumo.gen.repeat", original.title, "--as", json.title, "--chapter", chapter, ...place(json, order, app)]],
+    };
   }
 
   const result = call(json, { originals, access, app });
   if (result.problems || result.waits) return result;
+  const at = place(json, order, app);
+  if (at.length > 0) result.args.splice(4, 0, ...at);
   return { calls: [result.args, ...newActor(result.args, access, model, words), ...page(result.args, pages)] };
 }
 
@@ -372,6 +390,7 @@ function main(argv) {
     model,
     words,
     pages: hasPages(),
+    order: board.boardOrder(slicesDir),
   });
   if (result.problems) {
     console.error(`${title}: the generators can't build it as the board and the app have it:`);
@@ -407,4 +426,4 @@ function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2));
 
-module.exports = { call, plan, elementSpec, built, boardReads, changed, hasPages };
+module.exports = { call, plan, elementSpec, built, boardReads, changed, hasPages, place };

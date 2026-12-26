@@ -161,6 +161,8 @@ defmodule ScenariosFromBoard do
       if base.write? do
         File.write!(path, merged)
         IO.puts("#{path}: #{added} scenario(s) from the repeat #{inspect(title)}")
+        # The scaffold commit takes it, with the generators' files.
+        IO.puts("paths: #{path}")
       else
         IO.write(merged)
       end
@@ -177,6 +179,8 @@ defmodule ScenariosFromBoard do
     if base.write? do
       File.write!(path, source)
       IO.puts("#{path}: #{length(scenarios)} scenario(s)")
+      # The scaffold commit takes it, with the generators' files.
+      IO.puts("paths: #{path}")
     else
       IO.write(source)
     end

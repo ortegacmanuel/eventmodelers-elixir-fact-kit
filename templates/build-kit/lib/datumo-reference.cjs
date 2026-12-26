@@ -74,6 +74,7 @@ for (let i = 0; i < args.length; i++) {
 }
 
 const slicesDir = positional[0] || ".build-kit/.slices";
+const order = board.boardOrder(slicesDir);
 const output = positional[1] || ".build-kit/model.json";
 
 function tags(event, originals) {
@@ -257,10 +258,12 @@ const model = {
   datumo_model: 1,
   name: path.basename(path.resolve(slicesDir, "..", "..")),
   produced_elsewhere: [],
-  chapters: [...chapters.keys()].sort(byTitle).map((name) => ({
-    name,
-    slices: chapters.get(name).sort((a, b) => byTitle(a.name, b.name)),
-  })),
+  // Chapters by title (the model's order is its own, EM2); slices in board
+  // order when `order.json` is there (board-order.cjs), else by title.
+  chapters: [...chapters.keys()].sort(byTitle).map((name) => {
+    const steps = new Map(chapters.get(name).map((s) => [s.name, s]));
+    return { name, slices: board.inBoardOrder(order, name, steps.keys()).map((n) => steps.get(n)) };
+  }),
 };
 
 fs.writeFileSync(output, JSON.stringify(model, null, 2) + "\n");

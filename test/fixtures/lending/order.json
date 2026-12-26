@@ -1,0 +1,5 @@
+{
+  "chapters": {
+    "Lending": ["Add book", "Lend book", "Overdue loans", "Send reminder"]
+  }
+}

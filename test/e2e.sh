@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The kit end to end on a small board (test/fixtures/lending): a new Datumo
 # app, and the kit's scripts building its four slices in REVERSE board order,
-# consumers before their producers, as the runner may pick them. Before each
+# consumers before their producers, as the runner may pick them; each lands
+# in board order all the same (order.json). Before each
 # turn sync-events.cjs puts the board's events in the model's contract; the
 # one order left is an automation's to-do view, built before it.
 #
@@ -51,8 +52,10 @@ build() {
   paths=$(sed -n 's/^paths: //p' "$WORK/gen.txt")
   [ -n "$paths" ] || { echo "gen-slice printed no paths"; exit 1; }
   # A fixture slice without scenarios is the one failure allowed.
-  mix run --no-start .build-kit/lib/scenarios_from_board.exs "$1" --write 2>"$WORK/err.txt" ||
+  mix run --no-start .build-kit/lib/scenarios_from_board.exs "$1" --write >"$WORK/scen.txt" 2>"$WORK/err.txt" ||
     grep -q "no scenarios on the board" "$WORK/err.txt" || { cat "$WORK/err.txt"; exit 1; }
+  cat "$WORK/scen.txt"
+  paths="$paths $(sed -n 's/^paths: //p' "$WORK/scen.txt")"
   mix compile --warnings-as-errors
   # Only what the generators wrote: a learning left in the tree stays out.
   eval "git add -- $paths" && git commit -qm "scaffold: $1"
@@ -85,9 +88,14 @@ git status --porcelain | grep -q "^ M .build-kit/AGENTS.md$" || { echo "a scaffo
 if grep -q "^    event " lib/shop/model.ex; then echo "events left in the contract"; exit 1; fi
 grep -q "Slices.SendReminder.ReminderSent" lib/shop/model.ex
 mix format --check-formatted
-mix datumo.leaves "Lend book" >leaves.txt && grep -q "LendBook.generated/1" leaves.txt
+mix datumo.leaves "Lend book" >leaves.txt && grep -q "LendBook.Input.generated/2" leaves.txt
 mix datumo.leaves "Send reminder" >leaves.txt && grep -q "Processor.work/1" leaves.txt
 rm leaves.txt
+
+# Built in reverse, told in board order (order.json, board-order.cjs): each
+# slice went next to its built neighbour (--after/--before, Datumo 0.7.97).
+order=$(grep -oE '^    (state_change|state_view|automation) "[^"]+"' lib/shop/model.ex | sed -E 's/.*"(.*)"/\1/' | paste -sd'|')
+[ "$order" = "Add book|Lend book|Overdue loans|Send reminder" ] || { echo "not in board order: $order"; exit 1; }
 
 # The model against the board.
 node .build-kit/lib/datumo-reference.cjs --include "Add book" --include "Lend book" --include "Overdue loans" --include "Send reminder"
@@ -98,6 +106,14 @@ mix datumo.validate --reference .build-kit/model.json
 node .build-kit/lib/gen-actors.cjs --run
 grep -q 'actor :librarian, "Librarian", lanes: \["Librarian"\]' lib/shop/model.ex
 mix format --check-formatted
-mix test
+# The architecture rules hold. Its stories wait for its leaves (an agent's),
+# so not the whole suite. The to-do view reads the reminder its automation
+# sends, told after it: pending until the kit exports each copy's reads
+# (R10c), when the board's repeat of the view after the automation reads it.
+cat >>config/config.exs <<'CFG'
+
+config :shop, Datumo.Rules, pending: [left_only: ["Overdue loans"]]
+CFG
+mix test test/shop/rules_test.exs
 
 echo "e2e: the kit built the board's four slices in reverse order"

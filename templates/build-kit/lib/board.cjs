@@ -158,6 +158,33 @@ function laneAccess(json, access) {
   return { lane };
 }
 
+// The board's order (`board-order.cjs`): chapter → slice titles, or null
+// when `.build-kit/order.json` isn't there.
+function boardOrder(slicesDir) {
+  const file = path.resolve(slicesDir, "..", "order.json");
+  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")).chapters || {} : null;
+}
+
+// Sorts a chapter's steps in board order, those the board order doesn't
+// know after them by title; by title alone without an order.
+function inBoardOrder(order, chapter, names) {
+  const at = new Map(((order && order[chapter]) || []).map((t, i) => [t, i]));
+  const key = (n) => (at.has(n) ? at.get(n) : Infinity);
+  return [...names].sort((a, b) => key(a) - key(b) || byTitle(a, b));
+}
+
+// Where a new step goes (Datumo 0.7.97): right after the nearest step before
+// it on the board that the model has in the same chapter, or before the
+// nearest after it; [] to append (no order, or no built neighbour).
+function placement(order, chapter, title, built) {
+  const row = (order && order[chapter]) || [];
+  const i = row.indexOf(title);
+  if (i < 0) return [];
+  for (let j = i - 1; j >= 0; j--) if (built.has(row[j])) return ["--after", row[j]];
+  for (let j = i + 1; j < row.length; j++) if (built.has(row[j])) return ["--before", row[j]];
+  return [];
+}
+
 // The app's model as JSON (`mix datumo.model`, run in the app). To a file:
 // compiling prints on stdout too.
 function appModel() {
@@ -187,4 +214,7 @@ module.exports = {
   laneAccess,
   repeatOf,
   retiredChapter,
+  boardOrder,
+  inBoardOrder,
+  placement,
 };

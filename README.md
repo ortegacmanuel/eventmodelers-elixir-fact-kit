@@ -47,6 +47,7 @@ commit may touch only its own folder. And mark slices `Planned` on the board.
 | | |
 |---|---|
 | `.build-kit/lib/gen-slice.cjs` | a board slice as the `mix datumo.gen.*` calls that add it: names, field types, tags, generated and optional fields, access, a view's reads, an automation's processor and to-do view |
+| `.build-kit/lib/board-order.cjs` | the board's slice order (its columns, read from the API) into `.build-kit/order.json`: `gen-slice.cjs` places each new slice and repeat next to its built neighbour, the reference model follows it |
 | `.build-kit/lib/gen-actors.cjs` | the board's actor lanes as the model's `actors` (`mix datumo.gen.actor`): one per access name, its lanes and words; only those the app's slices name; an actor's home stays the app's |
 | `.build-kit/lib/sync-events.cjs` | the board's events into the model's contract before each turn: every event of a slice in Planned or later, in its chapter, its module in its producer's folder; gaps in the committed design said |
 | `.build-kit/lib/scenarios_from_board.exs` | a slice's board scenarios as its `scenarios.ex`, example values cast to each field's type |
