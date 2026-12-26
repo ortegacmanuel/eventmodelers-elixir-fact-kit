@@ -1,0 +1,32 @@
+{
+  "chapter": "Lending",
+  "status": "Done",
+  "id": "s5",
+  "title": "Reminded loans",
+  "sliceType": "STATE_VIEW",
+  "readmodels": [
+    {
+      "id": "r1",
+      "elementCopy": true,
+      "linkedId": "r1",
+      "title": "Overdue loans",
+      "dependencies": [
+        {
+          "type": "INBOUND",
+          "title": "ReminderSent",
+          "elementType": "EVENT"
+        }
+      ],
+      "fields": [
+        {
+          "name": "loanId",
+          "type": "UUID"
+        },
+        {
+          "name": "dueOn",
+          "type": "Date"
+        }
+      ]
+    }
+  ]
+}

@@ -94,8 +94,11 @@ test("datumo-reference writes the built slices in Datumo's format", () => {
     ],
   });
   assert.deepStrictEqual(loans.scenarios, [{ name: "a lent book is listed", given: ["BookLent"] }]);
-  assert.deepStrictEqual(again, { name: "Loans again", type: "repeat", repeats: "Loans" });
+  // Each view step says what it reads itself (Datumo 0.7.99): the copy,
+  // drawn without arrows, nothing new.
+  assert.deepStrictEqual(again, { name: "Loans again", type: "repeat", repeats: "Loans", step_reads: [] });
   assert.deepStrictEqual(loans.reads, ["BookLent"]);
+  assert.deepStrictEqual(loans.step_reads, ["BookLent"]);
   assert.strictEqual(seed.todo, false, "no to-do list drawn: todo :none");
   assert.deepStrictEqual(seed.produces, [{ name: "BookAdded", tags: [] }]);
 });
@@ -611,4 +614,27 @@ test("datumo-reference writes a chapter's slices in board order when order.json 
   );
   const [chapter] = reference(root).chapters;
   assert.deepStrictEqual(chapter.slices.map((s) => s.name), ["Seed", "Loans", "Lend book", "Loans again"]);
+});
+
+test("a view's copy with arrows of its own reads them: gen.story --reads, step_reads", () => {
+  const root = board();
+  const file = path.join(root, ".build-kit", ".slices", "lending", "loans_again", "slice.json");
+  const json = JSON.parse(fs.readFileSync(file, "utf8"));
+  json.readmodels[0].dependencies = [{ type: "INBOUND", title: "BookAdded", elementType: "EVENT" }];
+  fs.writeFileSync(file, JSON.stringify(json));
+
+  const { plan } = require(path.join(lib, "gen-slice.cjs"));
+  const board_ = require(path.join(lib, "board.cjs"));
+  const { jsons, originals } = board_.load(path.join(root, ".build-kit", ".slices"));
+  const again = jsons.find((j) => j.title === "Loans again");
+  assert.deepStrictEqual(plan(again, { jsons, originals, access: null }).calls, [
+    ["datumo.gen.repeat", "Loans", "--as", "Loans again", "--chapter", "Lending"],
+    ["datumo.gen.story", "Loans again", "--reads", "BookAdded"],
+  ]);
+
+  const slices = reference(root).chapters[0].slices;
+  const loans = slices.find((s) => s.name === "Loans");
+  assert.deepStrictEqual(loans.reads, ["BookAdded", "BookLent"], "the view reads its steps' union");
+  assert.deepStrictEqual(loans.step_reads, ["BookLent"]);
+  assert.deepStrictEqual(slices.find((s) => s.name === "Loans again").step_reads, ["BookAdded"]);
 });

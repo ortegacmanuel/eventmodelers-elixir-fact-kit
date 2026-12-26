@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # The kit end to end on a small board (test/fixtures/lending): a new Datumo
-# app, and the kit's scripts building its four slices in REVERSE board order,
+# app, and the kit's scripts building its four slices and a repeat in REVERSE board order,
 # consumers before their producers, as the runner may pick them; each lands
 # in board order all the same (order.json). Before each
 # turn sync-events.cjs puts the board's events in the model's contract; the
 # one order left is an automation's to-do view, built before it.
 #
 #   test/e2e.sh [WORKDIR]       DATUMO_NEW="mix datumo.new" by default
+#                               DATUMO_PATH=../datumo: the app on a local Datumo
 set -euo pipefail
 
 KIT=$(cd "$(dirname "$0")/.." && pwd)
@@ -17,6 +18,10 @@ DATUMO_NEW=${DATUMO_NEW:-mix datumo.new}
 rm -rf "$APP"
 $DATUMO_NEW "$APP" --no-phoenix --install
 cd "$APP"
+if [ -n "${DATUMO_PATH:-}" ]; then
+  sed -i -E "s|\{:datumo, \"[^\"]*\"\}|{:datumo, path: \"$DATUMO_PATH\", override: true}|" mix.exs
+  mix deps.get >/dev/null
+fi
 git init -q -b master
 git config user.name kit && git config user.email kit@example.com
 
@@ -43,6 +48,14 @@ turn() {
   grep -q "^default branch: master$" "$WORK/sync.txt"
   if grep -q "^gap: \|^board: " "$WORK/sync.txt"; then echo "the board has gaps"; exit 1; fi
   rm "$WORK/sync.txt"
+}
+
+# A repeat: a line in the model and the reads drawn on the copy, no files.
+repeat() {
+  turn
+  node .build-kit/lib/gen-slice.cjs "$1" --run
+  mix compile --warnings-as-errors
+  git add lib/shop/model.ex && git commit -qm "repeat: $1"
 }
 
 build() {
@@ -77,7 +90,14 @@ set -e
 # The CLI regenerates AGENTS.md after a turn: the next turn starts anyway.
 echo "- a learning" >>.build-kit/AGENTS.md
 
-build "Overdue loans"      # reads BookLent and ReminderSent, neither built
+# A repeat waits for the slice it shows again.
+set +e
+node .build-kit/lib/gen-slice.cjs "Reminded loans" --run >/dev/null 2>"$WORK/err.txt"
+set -e
+grep -q "isn't built yet" "$WORK/err.txt" || { cat "$WORK/err.txt"; exit 1; }
+
+build "Overdue loans"      # reads BookLent, not built
+repeat "Reminded loans"    # the view again, reading ReminderSent (its own arrow)
 build "Send reminder"      # takes ReminderSent over
 build "Lend book"          # its scenario is given BookAdded, not built
 build "Add book"           # takes BookAdded over: the contract is empty
@@ -96,24 +116,25 @@ rm leaves.txt
 # slice went next to its built neighbour (--after/--before, Datumo 0.7.97).
 order=$(grep -oE '^    (state_change|state_view|automation) "[^"]+"' lib/shop/model.ex | sed -E 's/.*"(.*)"/\1/' | paste -sd'|')
 [ "$order" = "Add book|Lend book|Overdue loans|Send reminder" ] || { echo "not in board order: $order"; exit 1; }
+# The repeat after the automation, reading what it sends (R10c).
+tail -n 12 lib/shop/model.ex | tr -s ' \n' ' ' |
+  grep -q 'repeats "Overdue loans", as: "Reminded loans" do reads \[Slices.SendReminder.ReminderSent\] end' ||
+  { tail -n 15 lib/shop/model.ex; echo "the repeat doesn't read ReminderSent after Send reminder"; exit 1; }
 
 # The model against the board.
 node .build-kit/lib/datumo-reference.cjs --include "Add book" --include "Lend book" --include "Overdue loans" --include "Send reminder"
-mix datumo.validate --reference .build-kit/model.json
+mix datumo.validate --reference .build-kit/model.json >"$WORK/validate.txt"
+cat "$WORK/validate.txt"
+if grep -q "^the reference: " "$WORK/validate.txt"; then echo "the board reads forward"; exit 1; fi
 
 # Who uses it: the lanes' access names as the model's actors, and the
 # :actors rule holds.
 node .build-kit/lib/gen-actors.cjs --run
 grep -q 'actor :librarian, "Librarian", lanes: \["Librarian"\]' lib/shop/model.ex
 mix format --check-formatted
-# The architecture rules hold. Its stories wait for its leaves (an agent's),
-# so not the whole suite. The to-do view reads the reminder its automation
-# sends, told after it: pending until the kit exports each copy's reads
-# (R10c), when the board's repeat of the view after the automation reads it.
-cat >>config/config.exs <<'CFG'
-
-config :shop, Datumo.Rules, pending: [left_only: ["Overdue loans"]]
-CFG
+# The architecture rules hold, :left_only too: the reminder is read after
+# it's sent. Its stories wait for its leaves (an agent's), so not the whole
+# suite.
 mix test test/shop/rules_test.exs
 
-echo "e2e: the kit built the board's four slices in reverse order"
+echo "e2e: the kit built the board's four slices and a repeat in reverse order"

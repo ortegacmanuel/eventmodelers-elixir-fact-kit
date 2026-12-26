@@ -50,7 +50,9 @@
 //     `--todo` (`none` when none is drawn).
 //   * access: the screen's actor lane through `.build-kit/access.json`.
 //   * a slice whose command or read model is a copy of another slice's is a
-//     repeat: `mix datumo.gen.repeat "<original>" --as "<title>"`, no code.
+//     repeat: `mix datumo.gen.repeat "<original>" --as "<title>"`, no code;
+//     a view's copy with arrows of its own then reads them (`mix
+//     datumo.gen.story "<title>" --reads A,B`, Datumo 0.7.99).
 //   * where it goes: with `.build-kit/order.json` (`board-order.cjs`), right
 //     after the nearest step before it on the board that the model has in
 //     its chapter (`--after`), or before the nearest after it (`--before`);
@@ -152,9 +154,11 @@ function plan(json, { jsons = [json], originals, access, model = null, words = {
         ],
       };
     }
-    return {
-      calls: [["datumo.gen.repeat", original.title, "--as", json.title, "--chapter", chapter, ...place(json, order, app)]],
-    };
+    const calls = [["datumo.gen.repeat", original.title, "--as", json.title, "--chapter", chapter, ...place(json, order, app)]];
+    // A view shown again reads its own arrows (Datumo 0.7.99's gen.story).
+    const reads = original.sliceType === "STATE_VIEW" ? board.inbound(list(json.readmodels)[0], "EVENT") : [];
+    if (reads.length > 0) calls.push(["datumo.gen.story", json.title, "--reads", reads.sort().join(",")]);
+    return { calls };
   }
 
   const result = call(json, { originals, access, app });

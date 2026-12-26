@@ -18,7 +18,9 @@
 //     file are a scenario's context.
 //   * STATE_VIEW: the read model and the events it reads (INBOUND events). A
 //     copy drawn without its events reads what its original reads. An event
-//     drawn into a repeat's read model is a read of the original too.
+//     drawn into a repeat's read model is a read of the original too, and
+//     each view step says its own (`step_reads`, Datumo 0.7.99): the owner's
+//     arrows, a repeat's arrows.
 //   * AUTOMATION: the processor, its to-do list (its INBOUND read model, or
 //     `false` when none is drawn: the system starts it, `todo :none`), the
 //     command and the events it produces.
@@ -158,11 +160,14 @@ function slice(json, originals) {
       if (reads.length === 0 && readModel && readModel.elementCopy === true) {
         reads = inbound(originals.get(readModel.id), "EVENT");
       }
+      // What this step itself reads (Datumo 0.7.99 compares it): its own
+      // arrows; the view's `reads` adds its repeats'.
       return {
         ...base,
         type: "state_view",
         read_model: named(readModel),
-        reads: reads.sort(byTitle),
+        reads: [...reads].sort(byTitle),
+        step_reads: [...reads].sort(byTitle),
         access: access(json),
       };
     }
@@ -213,8 +218,11 @@ function repeat(json, original) {
   for (const s of scenarios(json)) movedScenarios.push({ to: original.title, scenario: s });
   // An arrow drawn into a repeat's read model is a read of the original: the
   // step shows the original's view, later in the story.
-  for (const e of inbound(list(json.readmodels)[0], "EVENT")) movedReads.push({ to: original.title, event: e });
-  return { name: json.title, type: "repeat", repeats: original.title };
+  // What the step reads is its own arrows (Datumo 0.7.99's step_reads).
+  const own = inbound(list(json.readmodels)[0], "EVENT").sort(byTitle);
+  for (const e of own) movedReads.push({ to: original.title, event: e });
+  const r = { name: json.title, type: "repeat", repeats: original.title };
+  return original.sliceType === "STATE_VIEW" ? { ...r, step_reads: own } : r;
 }
 const movedScenarios = [];
 const movedReads = [];
@@ -237,6 +245,7 @@ for (const json of jsons) {
   seen.add(json.title);
   s.scenarios = scenarios(json);
   for (const key of Object.keys(s)) {
+    if (key === "step_reads") continue;
     if (s[key] === undefined || (Array.isArray(s[key]) && s[key].length === 0)) delete s[key];
   }
   const chapter = json.chapter || json.context || "";

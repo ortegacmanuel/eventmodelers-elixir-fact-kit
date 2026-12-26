@@ -50,6 +50,13 @@ code you get:
   `--before`), whatever order slices are built in; without it, at the
   chapter's end. Never reorder `model.ex` by hand to fix the order: move the
   slice on the board, run it again, and say so.
+- **Reads go left.** A view step reads only events produced to its left
+  (Datumo's `:left_only`, an error). On the board, an event a view shows
+  after a later step is an arrow into a copy of the view placed after that
+  step, never into the original: `gen-slice.cjs` gives the repeat that read
+  (`mix datumo.gen.story "<copy>" --reads …`), and `mix datumo.validate`
+  prints each forward arrow as `the reference: …`. Fix those on the board
+  (with approval), not in `model.ex`.
 - **Fields.** `bookId` → `book_id`. `UUID` and `String` → `:string`,
   `DateTime` → `:utc_datetime`, `Int` → `:integer`, `Double` → `:float`, a
   field with subfields → `:map`; cardinality `List` → `{:array, type}`.

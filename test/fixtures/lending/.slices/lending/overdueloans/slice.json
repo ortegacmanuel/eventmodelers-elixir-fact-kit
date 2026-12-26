@@ -15,11 +15,6 @@
           "elementType": "EVENT"
         },
         {
-          "type": "INBOUND",
-          "title": "ReminderSent",
-          "elementType": "EVENT"
-        },
-        {
           "type": "OUTBOUND",
           "title": "Reminder sender",
           "elementType": "AUTOMATION"
