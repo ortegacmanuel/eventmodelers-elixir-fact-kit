@@ -112,6 +112,10 @@ node .build-kit/lib/datumo-reference.cjs --include "<Slice title>" && mix datumo
 `--include`: the board doesn't have the slice as `Done` yet. The slice you
 built must not appear in the output; if it does, the code is off the board
 (a name, an event, a read, a tag). Fix it with the generators, never by hand.
+An `order: …` line (Datumo 0.7.103) is a warning: the chapter's steps stand
+in another order than the board's columns. `mix datumo.reorder` puts them in
+the board's order (`--dry-run` first); it refuses an order that breaks the
+model.
 
 ## Screens: not in the first pass
 

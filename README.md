@@ -89,7 +89,10 @@ it and a scenario is given it before its producer is built; the producer
 takes it over, same module. An event a Planned slice uses that no slice in
 Planned or later produces is a gap in the board, and the agent asks. The one
 order left: an automation needs its to-do view, a slice, built first; it's
-put back for later. A slice changed on
+put back for later. Where the model's steps and the board's columns
+disagree in a chapter, `mix datumo.validate` prints `order: …` (a warning,
+Datumo 0.7.103) and `mix datumo.reorder` moves `model.ex` into the board's
+order. A slice changed on
 the board after it was built goes through Datumo's change generators
 (`gen.fields`, `gen.event`, `gen.reads`); a change to a deployed event is the
 person's to decide.
