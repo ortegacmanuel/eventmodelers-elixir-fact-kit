@@ -38,7 +38,9 @@ lane on the board to an access name in the model (`{"Librarian":
 in a person's words, in the order people are matched in (`{"librarian":
 "Librarian", "member": "Member"}`); then `node .build-kit/lib/gen-actors.cjs
 --run` declares the model's actors (Datumo 0.7.61), each with the lanes it
-stands for. **Commit the install** (`git add -A && git commit -m "build
+stands for. A lane labelled `Name (Role)`, `Bo (Librarian)`, is a person
+of that role (Datumo 0.7.105): the role's access, the actor's `people:`, and
+`by` on the steps drawn in it. **Commit the install** (`git add -A && git commit -m "build
 kit"`): a build turn refuses to start on uncommitted files, since a slice's
 commit may touch only its own folder. And mark slices `Planned` on the board.
 
@@ -49,7 +51,7 @@ commit may touch only its own folder. And mark slices `Planned` on the board.
 | `.build-kit/lib/gen-slice.cjs` | a board slice as the `mix datumo.gen.*` calls that add it: names, field types, tags, generated and optional fields, access, the screen (once the app's model names screens), a view's reads, an automation's processor and to-do view |
 | `.build-kit/lib/board-order.cjs` | the board's slice order (its columns, read from the API) into `.build-kit/order.json`: `gen-slice.cjs` places each new slice and repeat next to its built neighbour, the reference model follows it |
 | `.build-kit/lib/screen-names.cjs` | the board's screens whose names aren't the page a person sees (a module, an element's name, a placeholder, a renamed copy), each with a proposed name: report only, the board's owner renames them |
-| `.build-kit/lib/gen-actors.cjs` | the board's actor lanes as the model's `actors` (`mix datumo.gen.actor`): one per access name, its lanes and words; only those the app's slices name; an actor's home stays the app's |
+| `.build-kit/lib/gen-actors.cjs` | the board's actor lanes as the model's `actors` (`mix datumo.gen.actor`): one per access name, its lanes, words and people (its `Name (Role)` lanes); only those the app's slices name; an actor's home stays the app's |
 | `.build-kit/lib/sync-events.cjs` | the board's events into the model's contract before each turn: every event of a slice in Planned or later, in its chapter, its module in its producer's folder; gaps in the committed design said |
 | `.build-kit/lib/scenarios_from_board.exs` | a slice's board scenarios as its `scenarios.ex`, example values cast to each field's type |
 | `.build-kit/lib/datumo-reference.cjs` | the board's built slices as a Datumo reference model (`.build-kit/model.json`), which `mix datumo.validate` compares with the model in code |

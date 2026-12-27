@@ -55,6 +55,10 @@
 //     no slice does. A slice with no screen (an internal to-do list) has no
 //     lane and no access. Lanes missing from the table are listed when the
 //     file exists, so none is left out by accident.
+//   * People (Datumo 0.7.105): a person's lane is labelled `Name (Role)`, Adam's
+//     USR: `Bo (Student)`, the role's lane label in parentheses (that label in
+//     access.json, as above). A step whose screens or processor sit in person
+//     lanes gets `"by"`: those people, in board order. A repeat too.
 //   * Screen (Datumo 0.7.102): a state change's or view's screen element's
 //     name, once the app's model.ex names a screen (`screen "…"`); before
 //     that, none (a model without screens keeps its pages per slice).
@@ -154,8 +158,14 @@ function screen(json) {
   return comparesScreens && names.length === 1 ? { screen: names[0] } : {};
 }
 
+// A step's people (Datumo 0.7.105's `by`): the person lanes it sits in.
+function by(json) {
+  const people = board.lanePeople(json, access_);
+  return people.length ? { by: people } : {};
+}
+
 function slice(json, originals) {
-  const base = { name: json.title };
+  const base = { name: json.title, ...by(json) };
 
   switch (json.sliceType) {
     case "STATE_CHANGE":
@@ -236,7 +246,7 @@ function repeat(json, original) {
   // What the step reads is its own arrows (Datumo 0.7.99's step_reads).
   const own = inbound(list(json.readmodels)[0], "EVENT").sort(byTitle);
   for (const e of own) movedReads.push({ to: original.title, event: e });
-  const r = { name: json.title, type: "repeat", repeats: original.title };
+  const r = { name: json.title, type: "repeat", repeats: original.title, ...by(json) };
   return original.sliceType === "STATE_VIEW" ? { ...r, step_reads: own } : r;
 }
 const movedScenarios = [];

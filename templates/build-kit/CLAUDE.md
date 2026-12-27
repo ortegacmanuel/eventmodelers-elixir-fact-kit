@@ -86,6 +86,13 @@ code you get:
 - **Who may call it.** The actor lane its screen sits in, through
   `.build-kit/access.json` (`{"Librarian": "librarian"}`): the lane's label →
   the access name in the model. A lane missing from it is the person's to add.
+- **Who, by name.** A person's lane is labelled `Name (Role)`, Adam's users:
+  `Bo (Librarian)`, the role's lane label in parentheses. It's the role's
+  access, and the step gets `by "Bo"` (Datumo 0.7.105): the lanes its
+  screens or its processor sit in, a list when several. The actor declares
+  its people (`people:`) from the board's person lanes: `gen-slice.cjs` does
+  it before the first step that names a new one. A lane per person is a
+  picture, not access: a role lane works as before.
 - **Who uses the system.** The model's `actors` (Datumo 0.7.61) are the
   access names, in a person's words (`.build-kit/actors.json`, else the
   first lane's label), with the lanes each stands for:

@@ -161,7 +161,8 @@ function plan(json, { jsons = [json], originals, access, model = null, words = {
         ],
       };
     }
-    const calls = [["datumo.gen.repeat", original.title, "--as", json.title, "--chapter", chapter, ...place(json, order, app)]];
+    const by = board.lanePeople(json, access).flatMap((p) => ["--by", p]);
+    const calls = [["datumo.gen.repeat", original.title, "--as", json.title, "--chapter", chapter, ...place(json, order, app), ...by]];
     // A view shown again reads its own arrows; the copy's example is what
     // this step shows (Datumo 0.7.99's gen.story, one call: a repeat's lines
     // are written once).
@@ -169,7 +170,7 @@ function plan(json, { jsons = [json], originals, access, model = null, words = {
     const story = storyCall(json, original.sliceType);
     const args = [...(reads.length > 0 ? ["--reads", reads.sort().join(",")] : []), ...(story ? story.slice(2) : [])];
     if (args.length > 0) calls.push(["datumo.gen.story", json.title, ...args]);
-    return { calls };
+    return { calls: withActor(calls, [], newPeople(json, access, model, words, jsons)) };
   }
 
   const result = call(json, { originals, access, app, screens: board.screenModel(model) });
@@ -178,7 +179,11 @@ function plan(json, { jsons = [json], originals, access, model = null, words = {
   if (at.length > 0) result.args.splice(4, 0, ...at);
   const story = storyCall(json, json.sliceType);
   return {
-    calls: [result.args, ...(story ? [story] : []), ...newActor(result.args, access, model, words), ...page(result.args, pages)],
+    calls: withActor(
+      [result.args, ...(story ? [story] : []), ...page(result.args, pages)],
+      newActor(result.args, access, model, words),
+      newPeople(json, access, model, words, jsons)
+    ),
   };
 }
 
@@ -256,6 +261,31 @@ function newActor(args, access, model, words) {
   if (!name || !access || declared.length === 0 || name === "public") return [];
   if (declared.some((a) => a.name === name)) return [];
   return actors.plan(access.table, words, null).filter((c) => c[1] === name);
+}
+
+// The people the step sits with (Datumo 0.7.105, its `Name (Role)` lanes)
+// that their role's actor doesn't have yet: the call that declares that
+// actor (again) with all the board's people for it (its home stays). Even
+// in a model with no actors yet: the model refuses a `by` no actor has.
+function newPeople(json, access, model, words, jsons) {
+  if (!access || !model) return [];
+  const names = new Set();
+  for (const el of [...list(json.screens), ...list(json.processors)]) {
+    const p = board.personLane(el.lane, access);
+    if (!p) continue;
+    const actor = list(model.actors).find((a) => a.name === p.access);
+    if (!actor || !list(actor.people).includes(p.person)) names.add(p.access);
+  }
+  if (names.size === 0) return [];
+  const people = board.boardPeople(jsons, access);
+  return actors.plan(access.table, words, null, people).filter((c) => names.has(c[1]));
+}
+
+// The slice's calls and its actor's: the people first (the model refuses a
+// `by` no actor's `people:` has), a new actor after.
+function withActor(calls, actor, people = []) {
+  const named = new Set(people.map((c) => c[1]));
+  return [...people, ...calls, ...actor.filter((c) => !named.has(c[1]))];
 }
 
 // A board field as a generator's `name:type[:mark]`, or null (said).
@@ -349,6 +379,10 @@ function call(json, { originals, access, app = null, screens = true }) {
     return name ? ["--access", name] : [];
   };
 
+  // The people at the step (Datumo 0.7.105): the `Name (Role)` lanes its
+  // screens or processor sit in.
+  const byArgs = () => board.lanePeople(json, access).flatMap((p) => ["--by", p]);
+
   // The board's screen (Datumo 0.7.102): its name, in a model that names its
   // screens; none drawn, none written. A model whose steps don't name
   // screens gets none: one line would switch its pages to screen pages.
@@ -362,7 +396,7 @@ function call(json, { originals, access, app = null, screens = true }) {
   let args;
   switch (json.sliceType) {
     case "STATE_CHANGE":
-      args = ["datumo.gen.state_change", json.title, "--chapter", chapter, ...decision(), ...accessArgs(), ...screenArgs()];
+      args = ["datumo.gen.state_change", json.title, "--chapter", chapter, ...decision(), ...accessArgs(), ...byArgs(), ...screenArgs()];
       break;
 
     case "STATE_VIEW": {
@@ -387,7 +421,7 @@ function call(json, { originals, access, app = null, screens = true }) {
       const shape = readModel.elementCopy === true ? originals.get(readModel.id) || readModel : readModel;
       const fields = list(shape.fields).map((f) => fieldSpec(f, `read model ${readModel.title}`, say));
       if (fields.length > 0 && fields.every(Boolean)) args.push("--returns", "list", "--fields", fields.join(" "));
-      args.push(...accessArgs(), ...screenArgs());
+      args.push(...accessArgs(), ...byArgs(), ...screenArgs());
       break;
     }
 
@@ -411,6 +445,7 @@ function call(json, { originals, access, app = null, screens = true }) {
         "--todo",
         todo === undefined ? "none" : todo,
         ...decision(),
+        ...byArgs(),
       ];
       break;
     }

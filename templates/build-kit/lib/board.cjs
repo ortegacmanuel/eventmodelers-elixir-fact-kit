@@ -148,14 +148,56 @@ function accessTable(slicesDir) {
   return fs.existsSync(file) ? { file, table: JSON.parse(fs.readFileSync(file, "utf8")) } : null;
 }
 
+// A person's lane (Datumo 0.7.105, Adam's USR): `Bo (Student)`, the
+// person's name, then their role's lane label in parentheses. Only when the
+// role's label is in the table and the whole label isn't: a role lane may
+// have parentheses of its own.
+function personLane(label, access) {
+  const lane = String(label || "").trim();
+  if (!access || !lane || has(access.table, lane)) return null;
+  const m = lane.match(/^(.+?)\s*\(([^()]+)\)$/);
+  if (!m || !has(access.table, m[2].trim())) return null;
+  return { person: m[1].trim(), role: m[2].trim(), access: access.table[m[2].trim()] };
+}
+
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
 // Who may call a slice: the actor lane its screen sits in, through the
-// table. `{lane}` when the lane isn't in the table; `{}` when there's no
-// table or no screen.
+// table; a person's lane is their role's. `{lane}` when the lane isn't in
+// the table; `{}` when there's no table or no screen.
 function laneAccess(json, access) {
   const lane = (list(json.screens)[0] || {}).lane;
   if (!access || !lane) return {};
-  if (Object.prototype.hasOwnProperty.call(access.table, lane)) return { access: access.table[lane] };
+  if (has(access.table, lane)) return { access: access.table[lane] };
+  const person = personLane(lane, access);
+  if (person) return { access: person.access };
   return { lane };
+}
+
+// The people at a step (Datumo 0.7.105's `by`): the person lanes its
+// screens or its processor sit in, in board order, once each.
+function lanePeople(json, access) {
+  const people = [];
+  for (const el of [...list(json.screens), ...list(json.processors)]) {
+    const p = personLane(el.lane, access);
+    if (p && !people.includes(p.person)) people.push(p.person);
+  }
+  return people;
+}
+
+// Each access name's people (Datumo 0.7.105's `people:`), from the person
+// lanes of every slice, in board order.
+function boardPeople(jsons, access) {
+  const people = new Map();
+  for (const json of jsons) {
+    for (const el of [...list(json.screens), ...list(json.processors)]) {
+      const p = personLane(el.lane, access);
+      if (!p) continue;
+      if (!people.has(p.access)) people.set(p.access, []);
+      if (!people.get(p.access).includes(p.person)) people.get(p.access).push(p.person);
+    }
+  }
+  return people;
 }
 
 // The slice's screens on the board: its screen elements' titles, once each.
@@ -280,6 +322,9 @@ module.exports = {
   producedEvents,
   accessTable,
   laneAccess,
+  personLane,
+  lanePeople,
+  boardPeople,
   boardScreens,
   screenModel,
   namesScreens,

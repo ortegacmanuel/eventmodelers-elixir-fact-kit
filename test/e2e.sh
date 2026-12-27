@@ -155,7 +155,9 @@ if grep -q "^the reference: " "$WORK/validate.txt"; then echo "the board reads f
 # Who uses it: the lanes' access names as the model's actors, and the
 # :actors rule holds.
 node .build-kit/lib/gen-actors.cjs --run
-grep -q 'actor :librarian, "Librarian", lanes: \["Librarian"\]' lib/shop/model.ex
+grep -q 'actor :librarian, "Librarian", lanes: \["Librarian"\], people: \["Ada"\]' lib/shop/model.ex
+# Ada's lane (Datumo 0.7.105): the librarian's access, and the step's `by`.
+grep -q '^ *by "Ada"$' lib/shop/model.ex || { echo "Lend book isn't by Ada"; exit 1; }
 mix format --check-formatted
 # The architecture rules hold, :left_only too: the reminder is read after
 # it's sent. Its stories wait for its leaves (an agent's), so not the whole

@@ -9,7 +9,8 @@
 // `.build-kit/access.json` already says which access each lane is
 // (`{"<lane label>": "<access name>"}`). Each access name is one actor, with
 // every lane that maps to it as its `--lane`s (the model's record of where it
-// came from). Its words are `.build-kit/actors.json`'s
+// came from). Its people (Datumo 0.7.105) are the board's person lanes,
+// `Bo (Student)` for the role lane "Student": a `--person` each. Its words are `.build-kit/actors.json`'s
 // (`{"<access name>": "<words>"}`), else its first lane's label; actors.json's
 // order is the order they're declared in, which is the order a person is
 // matched in (someone who is several lands on the first's home), else
@@ -27,8 +28,10 @@ const path = require("path");
 const { execFileSync } = require("child_process");
 const board = require("./board.cjs");
 
-// The calls, from the lane table, the words and the app's model (or null).
-function plan(table, words, model) {
+// The calls, from the lane table, the words, the app's model (or null) and
+// each access name's people (Datumo 0.7.105: the board's `Name (Role)`
+// lanes, `board.boardPeople`), a `--person` each.
+function plan(table, words, model, people = new Map()) {
   const lanes = new Map();
   for (const [lane, name] of Object.entries(table)) {
     if (name === "system") continue;
@@ -43,6 +46,7 @@ function plan(table, words, model) {
   return names.map((name) => {
     const call = ["datumo.gen.actor", name, (words || {})[name] || lanes.get(name)[0]];
     for (const lane of lanes.get(name)) call.push("--lane", lane);
+    for (const person of people.get(name) || []) call.push("--person", person);
     return call;
   });
 }
@@ -84,7 +88,8 @@ function main(argv) {
   if (modelFile) model = JSON.parse(fs.readFileSync(modelFile, "utf8"));
   else if (!flags.has("--no-model")) model = board.appModel();
 
-  const calls = plan(access.table, words, model);
+  const { jsons } = board.load(slicesDir);
+  const calls = plan(access.table, words, model, board.boardPeople(jsons, access));
 
   if (flags.has("--json")) console.log(JSON.stringify({ calls: calls.map((c) => ["mix", ...c]) }));
   else for (const c of calls) console.log(["mix", ...c].map(quote).join(" "));

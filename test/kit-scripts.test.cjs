@@ -242,6 +242,48 @@ test("access comes from the screen's actor lane, through the app's table", () =>
   assert.strictEqual(lend.access, undefined, "a lane missing from the table gives no access");
 });
 
+test("a person's lane `Bo (Member)` is its role's access and the step's `by` (0.7.105)", () => {
+  const root = board();
+  const slices = path.join(root, ".build-kit", ".slices", "lending");
+  const edit = (dir, f) => {
+    const file = path.join(slices, dir, "slice.json");
+    const json = JSON.parse(fs.readFileSync(file, "utf8"));
+    f(json);
+    fs.writeFileSync(file, JSON.stringify(json));
+  };
+  edit("lend", (j) => (j.screens = [{ id: "s1", title: "Lend", lane: "Bo (Member)" }]));
+  edit("loans", (j) => (j.screens = [
+    { id: "s2", title: "Loans", lane: "Bo (Member)" },
+    { id: "s3", title: "Loans", lane: "Ana (Member)" },
+  ]));
+  edit("loans_again", (j) => (j.screens = [{ id: "s4", title: "Loans", lane: "Ana (Member)" }]));
+  edit("seed", (j) => (j.processors[0].lane = "Cy (Member)"));
+  fs.writeFileSync(path.join(root, ".build-kit", "access.json"), JSON.stringify({ Member: "member" }));
+
+  const got = Object.fromEntries(reference(root).chapters[0].slices.map((s) => [s.name, s]));
+  assert.strictEqual(got["Lend book"].access, "member");
+  assert.deepStrictEqual(got["Lend book"].by, ["Bo"]);
+  assert.deepStrictEqual(got["Loans"].by, ["Bo", "Ana"], "a view several people share");
+  assert.deepStrictEqual(got["Loans again"].by, ["Ana"], "a repeat too");
+  assert.deepStrictEqual(got["Seed"].by, ["Cy"], "an automation: its processor's lane");
+
+  // a lane whose label is in the table, parentheses and all, is a role lane
+  const access = { table: { "Member (paying)": "member", Member: "member" } };
+  assert.strictEqual(kitBoard.personLane("Member (paying)", access), null);
+  assert.deepStrictEqual(kitBoard.personLane("Bo (Member)", access), { person: "Bo", role: "Member", access: "member" });
+  assert.strictEqual(kitBoard.personLane("Bo (Stranger)", access), null);
+
+  // gen-actors: each access name's people, a --person each, in board order
+  const people = kitBoard.boardPeople(kitBoard.load(path.join(root, ".build-kit", ".slices")).jsons, {
+    table: { Member: "member" },
+  });
+  assert.deepStrictEqual(actors.plan({ Member: "member" }, {}, null, people), [
+    ["datumo.gen.actor", "member", "Member", "--lane", "Member",
+      ...people.get("member").flatMap((p) => ["--person", p])],
+  ]);
+  assert.deepStrictEqual([...people.get("member")].sort(), ["Ana", "Bo", "Cy"]);
+});
+
 test("--include adds the slice being built", () => {
   const model = reference(board(), "--include", "Return book");
   assert.ok(model.chapters[0].slices.some((s) => s.name === "Return book"));
@@ -560,6 +602,31 @@ test("gen-slice: a slice whose access isn't a declared actor yet declares it", (
   assert.strictEqual(plan(b.json("Lend book"), b.ctx({ chapters: [] })).calls.length, 1);
   const has = { chapters: [], actors: [{ name: "librarian", label: "L" }] };
   assert.strictEqual(plan(b.json("Lend book"), b.ctx(has)).calls.length, 1);
+});
+
+test("gen-slice: a step in a person's lane gets --by; their actor is declared with them first (0.7.105)", () => {
+  const b = genBoard();
+  const json = { ...b.json("Lend book"), screens: [{ title: "Desk", lane: "Bo (Librarian)" }] };
+  const jsons = b.jsons.map((j) => (j.title === "Lend book" ? json : j));
+  const ctx = (model) => ({ ...b.ctx(model), jsons });
+
+  const [slice] = plan(json, ctx(null)).calls;
+  assert.deepStrictEqual(slice.slice(slice.indexOf("--access"), slice.indexOf("--access") + 4), [
+    "--access", "librarian", "--by", "Bo",
+  ]);
+
+  // the actor without Bo: declared again with the board's people, before
+  const declared = { chapters: [], actors: [{ name: "librarian", label: "Librarian", people: [] }] };
+  const calls = plan(json, ctx(declared)).calls;
+  assert.deepStrictEqual(calls[0], ["datumo.gen.actor", "librarian", "Librarian", "--lane", "Librarian", "--person", "Bo"]);
+  assert.strictEqual(calls[1][0], "datumo.gen.state_change");
+
+  // with Bo: only the slice
+  const has = { chapters: [], actors: [{ name: "librarian", label: "Librarian", people: ["Bo"] }] };
+  assert.strictEqual(plan(json, ctx(has)).calls.length, 1);
+
+  // a model with no actors yet: declared too (the model refuses a `by` no actor has)
+  assert.strictEqual(plan(json, ctx({ chapters: [], actors: [] })).calls[0][0], "datumo.gen.actor");
 });
 
 // The board's order (board-order.cjs), and where new steps go from it.
