@@ -50,6 +50,12 @@ code you get:
   `--before`), whatever order slices are built in; without it, at the
   chapter's end. Never reorder `model.ex` by hand to fix the order: move the
   slice on the board, run it again, and say so.
+- **Examples.** A slice's story values are the board's: `gen-slice.cjs`
+  follows each generator with `mix datumo.gen.story`, taking the first
+  accepting scenario's examples (else the elements' own), cast to the
+  board's types. It writes only where `model.ex` has none and prints
+  `differs: …` for the rest: never edit a person's value to match the
+  board; report the difference.
 - **Reads go left.** A view step reads only events produced to its left
   (Datumo's `:left_only`, an error). On the board, an event a view shows
   after a later step is an arrow into a copy of the view placed after that

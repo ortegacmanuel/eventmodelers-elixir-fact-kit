@@ -54,8 +54,12 @@ turn() {
 repeat() {
   turn
   node .build-kit/lib/gen-slice.cjs "$1" --run
+  # Its board scenarios are the original's: they go in the original's file.
+  mix run --no-start .build-kit/lib/scenarios_from_board.exs "$1" --write >"$WORK/scen.txt"
+  cat "$WORK/scen.txt"
+  paths=$(sed -n 's/^paths: //p' "$WORK/scen.txt")
   mix compile --warnings-as-errors
-  git add lib/shop/model.ex && git commit -qm "repeat: $1"
+  eval "git add -- lib/shop/model.ex $paths" && git commit -qm "repeat: $1"
 }
 
 build() {
@@ -116,9 +120,16 @@ rm leaves.txt
 # slice went next to its built neighbour (--after/--before, Datumo 0.7.97).
 order=$(grep -oE '^    (state_change|state_view|automation) "[^"]+"' lib/shop/model.ex | sed -E 's/.*"(.*)"/\1/' | paste -sd'|')
 [ "$order" = "Add book|Lend book|Overdue loans|Send reminder" ] || { echo "not in board order: $order"; exit 1; }
-# The repeat after the automation, reading what it sends (R10c).
+# The board's examples on the lines (P14), cast to the board's types, the
+# generators' markers kept.
+squashed=$(tr -s ' \n' ' ' <lib/shop/model.ex)
+for line in 'loan_id: generated("l1")' 'due_on: ~D[2026-12-20]' 'rows: [[loan_id: "l1", due_on: ~D[2026-12-20]]]' \
+  'sent_at: generated(~U[2026-12-21 09:00:00Z])' 'row: [loan_id: "l1", due_on: ~D[2026-12-20]]'; do
+  grep -qF "$line" <<<"$squashed" || { echo "no example value: $line"; exit 1; }
+done
+# The repeat after the automation, reading what it sends and showing nothing (R10c).
 tail -n 12 lib/shop/model.ex | tr -s ' \n' ' ' |
-  grep -q 'repeats "Overdue loans", as: "Reminded loans" do reads \[Slices.SendReminder.ReminderSent\] end' ||
+  grep -q 'repeats "Overdue loans", as: "Reminded loans" do reads \[Slices.SendReminder.ReminderSent\] read_model Slices.OverdueLoans.ReadModel, rows: \[\] end' ||
   { tail -n 15 lib/shop/model.ex; echo "the repeat doesn't read ReminderSent after Send reminder"; exit 1; }
 
 # The model against the board.

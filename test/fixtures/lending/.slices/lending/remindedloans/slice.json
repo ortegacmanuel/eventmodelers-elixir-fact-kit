@@ -28,5 +28,35 @@
         }
       ]
     }
+  ],
+  "specifications": [
+    {
+      "id": "sp-r1",
+      "title": "A reminded loan isn't overdue any more",
+      "given": [
+        {
+          "type": "EVENT",
+          "title": "ReminderSent",
+          "fields": [
+            {
+              "name": "loanId",
+              "example": "l1"
+            },
+            {
+              "name": "sentAt",
+              "example": "2026-12-21T09:00:00Z"
+            }
+          ]
+        }
+      ],
+      "when": [],
+      "then": [
+        {
+          "type": "READMODEL",
+          "title": "Overdue loans",
+          "fields": []
+        }
+      ]
+    }
   ]
 }

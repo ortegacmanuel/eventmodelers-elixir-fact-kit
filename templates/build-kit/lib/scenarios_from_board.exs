@@ -59,6 +59,7 @@ defmodule ScenariosFromBoard do
       repeats: repeats,
       jsons: jsons,
       events: events(model_module.__datumo_model__(), slices),
+      event_types: event_types(model_module.__datumo_model__(), slices),
       # Retired events are still facts on disk: a view's scenario may give
       # them (the view keeps reading the old records). They have no struct,
       # so they're given as the map FACT appends.
@@ -99,6 +100,20 @@ defmodule ScenariosFromBoard do
         else: []
 
     Map.new(contract ++ for(s <- slices, e <- s.produces, e.module, do: {e.name, e.module}))
+  end
+
+  # Each event module's field types, as the model declares them on its line:
+  # an event module (a struct) doesn't carry them.
+  defp event_types(model, slices) do
+    contract =
+      if function_exported?(Datumo.Model, :contract_events, 1),
+        do: for({_, e} <- Datumo.Model.contract_events(model), do: e),
+        else: []
+
+    for e <- contract ++ Enum.flat_map(slices, & &1.produces),
+        e.module != nil and is_list(e.fields),
+        into: %{},
+        do: {e.module, Map.new(e.fields, fn {k, t} -> {to_string(k), t} end)}
   end
 
   # The events a board scenario names, given or expected, that the model
@@ -364,7 +379,7 @@ defmodule ScenariosFromBoard do
         key = field_of(module, f["name"])
 
         if key do
-          type = command && ecto_type(command, key)
+          type = get_in(ctx, [:event_types, module, key]) || (command && ecto_type(command, key))
           {["#{key}: #{value(f["example"], defs[f["name"]], type, :pattern)}"], ctx}
         else
           {[], warn(ctx, "#{inspect(module)} has no field #{key(f["name"])} (#{element["title"]}.#{f["name"]} on the board)")}

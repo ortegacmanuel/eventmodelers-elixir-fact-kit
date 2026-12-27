@@ -638,3 +638,30 @@ test("a view's copy with arrows of its own reads them: gen.story --reads, step_r
   assert.deepStrictEqual(loans.step_reads, ["BookLent"]);
   assert.deepStrictEqual(slices.find((s) => s.name === "Loans again").step_reads, ["BookAdded"]);
 });
+
+test("the first accepting scenario's examples become gen.story values (P14)", () => {
+  const { storyCall } = require(path.join(lib, "gen-slice.cjs"));
+  const change = {
+    title: "Lend book", sliceType: "STATE_CHANGE",
+    commands: [{ id: "c1", title: "LendBook" }],
+    events: [{ id: "e1", title: "BookLent" }],
+    specifications: [
+      { title: "refused", given: [], when: [{ type: "COMMAND", title: "LendBook", fields: [] }], then: [{ type: "SPEC_ERROR", title: "x" }] },
+      {
+        title: "lends", given: [],
+        when: [{ id: "c1", title: "", fields: [{ name: "bookId", example: "b1" }, { name: "note", example: "" }] }],
+        then: [{ type: "EVENT", title: "BookLent", fields: [{ name: "bookId", example: "b1" }] }],
+      },
+    ],
+  };
+  assert.deepStrictEqual(storyCall(change, "STATE_CHANGE"), [
+    "datumo.gen.story", "Lend book", "--command", '{"book_id":"b1"}', "--event", 'BookLent={"book_id":"b1"}',
+  ]);
+
+  const empty = {
+    title: "Nothing due", sliceType: "STATE_VIEW", readmodels: [{ id: "r1", title: "Loans" }],
+    specifications: [{ title: "none", given: [], when: [], then: [{ type: "READMODEL", title: "Loans", fields: [] }] }],
+  };
+  assert.deepStrictEqual(storyCall(empty, "STATE_VIEW"), ["datumo.gen.story", "Nothing due", "--rows", "[]"]);
+  assert.strictEqual(storyCall({ title: "Bare", sliceType: "STATE_VIEW" }, "STATE_VIEW"), null);
+});

@@ -45,7 +45,8 @@
 //   * the events a slice produces: those with its command as an INBOUND
 //     dependency (as `datumo-reference.cjs` reads them).
 //   * a view reads its read model's INBOUND events (a copy: its original's);
-//     the read model's title, when it isn't the slice's, is `--name`.
+//     the read model's title, when it isn't the slice's, is `--name`; its
+//     fields a row's (`--fields`).
 //   * an automation's processor is `--processor`, its INBOUND read model the
 //     `--todo` (`none` when none is drawn).
 //   * access: the screen's actor lane through `.build-kit/access.json`.
@@ -155,9 +156,13 @@ function plan(json, { jsons = [json], originals, access, model = null, words = {
       };
     }
     const calls = [["datumo.gen.repeat", original.title, "--as", json.title, "--chapter", chapter, ...place(json, order, app)]];
-    // A view shown again reads its own arrows (Datumo 0.7.99's gen.story).
+    // A view shown again reads its own arrows; the copy's example is what
+    // this step shows (Datumo 0.7.99's gen.story, one call: a repeat's lines
+    // are written once).
     const reads = original.sliceType === "STATE_VIEW" ? board.inbound(list(json.readmodels)[0], "EVENT") : [];
-    if (reads.length > 0) calls.push(["datumo.gen.story", json.title, "--reads", reads.sort().join(",")]);
+    const story = storyCall(json, original.sliceType);
+    const args = [...(reads.length > 0 ? ["--reads", reads.sort().join(",")] : []), ...(story ? story.slice(2) : [])];
+    if (args.length > 0) calls.push(["datumo.gen.story", json.title, ...args]);
     return { calls };
   }
 
@@ -165,7 +170,61 @@ function plan(json, { jsons = [json], originals, access, model = null, words = {
   if (result.problems || result.waits) return result;
   const at = place(json, order, app);
   if (at.length > 0) result.args.splice(4, 0, ...at);
-  return { calls: [result.args, ...newActor(result.args, access, model, words), ...page(result.args, pages)] };
+  const story = storyCall(json, json.sliceType);
+  return {
+    calls: [result.args, ...(story ? [story] : []), ...newActor(result.args, access, model, words), ...page(result.args, pages)],
+  };
+}
+
+// The step's example values (P14): the first accepting scenario drawn on the
+// slice (its command and events, a view's row, an automation's to-do row),
+// else the examples on the elements' own fields. As `mix datumo.gen.story`,
+// which writes them only where the model has none and reports the rest:
+// a board's example never overwrites what a person wrote. null when none.
+function storyCall(json, kind) {
+  const byId = new Map();
+  for (const key of ["commands", "events", "readmodels"]) for (const e of list(json[key])) byId.set(e.id, e);
+  const title = (step) => step.title || (byId.get(step.id) || {}).title;
+  const values = (fields) => {
+    const out = {};
+    for (const f of list(fields)) if (f.example !== undefined && f.example !== null && f.example !== "") out[snake(f.name)] = f.example;
+    return out;
+  };
+  const steps = (spec, key) => list(spec[key]);
+  const isType = (t) => (step) => (step.type || (byId.get(step.id) ? elementType(byId.get(step.id), json) : "")) === t;
+  const view = kind === "STATE_VIEW";
+  const spec = list(json.specifications).find((sp) => steps(sp, "then").some(isType(view ? "READMODEL" : "EVENT")));
+
+  const args = [];
+  const empty = (o) => Object.keys(o).length === 0;
+  if (view) {
+    const shown = spec ? steps(spec, "then").find(isType("READMODEL")) : null;
+    // A view drawn with no fields in a scenario's then shows nothing: `rows: []`.
+    const row = shown ? values(shown.fields) : values((list(json.readmodels)[0] || {}).fields);
+    if (!empty(row)) args.push("--rows", JSON.stringify([row]));
+    else if (shown && list(shown.fields).length === 0) args.push("--rows", "[]");
+  } else {
+    const when = spec ? steps(spec, "when").find(isType("COMMAND")) : null;
+    const command = when ? values(when.fields) : values((list(json.commands)[0] || {}).fields);
+    if (!empty(command)) args.push("--command", JSON.stringify(command));
+    const events = spec
+      ? steps(spec, "then").filter(isType("EVENT")).map((e) => [title(e), values(e.fields)])
+      : list(json.events).map((e) => [e.title, values(e.fields)]);
+    for (const [t, v] of events) if (t && !empty(v)) args.push("--event", `${t}=${JSON.stringify(v)}`);
+    if (kind === "AUTOMATION" && spec) {
+      const todo = steps(spec, "given").find(isType("READMODEL"));
+      const row = todo ? values(todo.fields) : {};
+      if (!empty(row)) args.push("--todo-row", JSON.stringify(row));
+    }
+  }
+  return args.length > 0 ? ["datumo.gen.story", json.title, ...args] : null;
+}
+
+function elementType(element, json) {
+  if (list(json.commands).includes(element)) return "COMMAND";
+  if (list(json.events).includes(element)) return "EVENT";
+  if (list(json.readmodels).includes(element)) return "READMODEL";
+  return "";
 }
 
 // With datumo_live, a served state change or view gets its page: the first
@@ -308,6 +367,10 @@ function call(json, { originals, access, app = null }) {
       }
       args = ["datumo.gen.state_view", json.title, "--chapter", chapter, "--reads", all.join(",")];
       if (readModel.title !== json.title) args.push("--name", readModel.title);
+      // A row's fields and their types are the board's (a copy: its original's).
+      const shape = readModel.elementCopy === true ? originals.get(readModel.id) || readModel : readModel;
+      const fields = list(shape.fields).map((f) => fieldSpec(f, `read model ${readModel.title}`, say));
+      if (fields.length > 0 && fields.every(Boolean)) args.push("--returns", "list", "--fields", fields.join(" "));
       args.push(...accessArgs());
       break;
     }
@@ -430,4 +493,5 @@ function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2));
 
-module.exports = { call, plan, elementSpec, built, boardReads, changed, hasPages, place };
+module.exports = {
+  storyCall, call, plan, elementSpec, built, boardReads, changed, hasPages, place };

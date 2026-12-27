@@ -31,5 +31,48 @@
         }
       ]
     }
+  ],
+  "specifications": [
+    {
+      "id": "sp-o1",
+      "title": "A loan past its due date is overdue",
+      "given": [
+        {
+          "type": "EVENT",
+          "title": "BookLent",
+          "fields": [
+            {
+              "name": "loanId",
+              "example": "l1"
+            },
+            {
+              "name": "bookId",
+              "example": "b1"
+            },
+            {
+              "name": "dueOn",
+              "example": "2026-12-20"
+            }
+          ]
+        }
+      ],
+      "when": [],
+      "then": [
+        {
+          "type": "READMODEL",
+          "title": "Overdue loans",
+          "fields": [
+            {
+              "name": "loanId",
+              "example": "l1"
+            },
+            {
+              "name": "dueOn",
+              "example": "2026-12-20"
+            }
+          ]
+        }
+      ]
+    }
   ]
 }

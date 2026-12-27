@@ -62,5 +62,59 @@
         }
       ]
     }
+  ],
+  "specifications": [
+    {
+      "id": "sp-s1",
+      "title": "An overdue loan gets a reminder",
+      "given": [
+        {
+          "type": "READMODEL",
+          "title": "Overdue loans",
+          "fields": [
+            {
+              "name": "loanId",
+              "example": "l1"
+            },
+            {
+              "name": "dueOn",
+              "example": "2026-12-20"
+            }
+          ]
+        }
+      ],
+      "when": [
+        {
+          "type": "COMMAND",
+          "title": "SendReminder",
+          "fields": [
+            {
+              "name": "loanId",
+              "example": "l1"
+            },
+            {
+              "name": "sentAt",
+              "example": "2026-12-21T09:00:00Z"
+            }
+          ]
+        }
+      ],
+      "then": [
+        {
+          "type": "EVENT",
+          "title": "ReminderSent",
+          "fields": [
+            {
+              "name": "loanId",
+              "example": "l1"
+            },
+            {
+              "name": "sentAt",
+              "example": "2026-12-21T09:00:00Z"
+            }
+          ]
+        }
+      ]
+    }
   ]
 }
