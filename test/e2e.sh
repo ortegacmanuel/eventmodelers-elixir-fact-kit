@@ -83,6 +83,8 @@ build() {
 turn
 git log --format=%s -1 | grep -q "^contract: 3 event(s) from the board$"
 grep -q "event Slices.AddBook.BookAdded" lib/shop/model.ex
+# The model derives a contract event's module (Datumo 0.7.101): no file.
+if ls lib/shop/slices/*/*.ex >/dev/null 2>&1; then ls lib/shop/slices/*/*.ex; echo "the contract wrote module files"; exit 1; fi
 
 # An automation before its to-do view: put back for later (exit status 3).
 set +e
@@ -110,7 +112,11 @@ build "Add book"           # takes BookAdded over: the contract is empty
 git status --porcelain | grep -q "^ M .build-kit/AGENTS.md$" || { echo "a scaffold commit took AGENTS.md"; exit 1; }
 
 if grep -q "^    event " lib/shop/model.ex; then echo "events left in the contract"; exit 1; fi
-grep -q "Slices.SendReminder.ReminderSent" lib/shop/model.ex
+# Each producer took its event over as its short line, the module derived.
+for e in BookAdded BookLent ReminderSent; do
+  grep -q "^      event $e," lib/shop/model.ex || { echo "no short line for $e"; exit 1; }
+done
+if ls lib/shop/slices/*/{book_added,book_lent,reminder_sent}.ex >/dev/null 2>&1; then echo "an event module file was written"; exit 1; fi
 mix format --check-formatted
 mix datumo.leaves "Lend book" >leaves.txt && grep -q "LendBook.Input.generated/2" leaves.txt
 mix datumo.leaves "Send reminder" >leaves.txt && grep -q "Processor.work/1" leaves.txt
@@ -146,6 +152,7 @@ mix format --check-formatted
 # The architecture rules hold, :left_only too: the reminder is read after
 # it's sent. Its stories wait for its leaves (an agent's), so not the whole
 # suite.
-mix test test/shop/rules_test.exs
+mix test test/shop/rules_test.exs | tee "$WORK/rules.txt"
+if grep -q "derived_modules" "$WORK/rules.txt"; then echo "a module the model derives is written by hand"; exit 1; fi
 
 echo "e2e: the kit built the board's four slices and a repeat in reverse order"
