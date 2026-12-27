@@ -322,6 +322,7 @@ test("gen-slice: a state change, with types, cardinality, tags, generated, optio
     "LendBook loan_id:string:generated book_id:string note:string:optional labels:array:string lent_at:utc_datetime:generated",
     "--event", "BookLent loan_id:string book_id:string:tag lent_at:utc_datetime",
     "--access", "librarian",
+    "--screen", "Desk",
   ]]);
 });
 
@@ -347,10 +348,11 @@ test("gen-slice: a view reads what the model has, produced or in its contract", 
   const view = plan(b.json("Overdue loans"), b.ctx(contract));
   assert.deepStrictEqual(view.calls, [[
     "datumo.gen.state_view", "Overdue loans", "--chapter", "Lending", "--reads", "BookLent,ReminderSent",
+    "--no-screen",
   ]]);
 
   // Without the app's model, the board as it is.
-  assert.deepStrictEqual(plan(b.json("Overdue loans"), b.ctx(null)).calls[0].slice(-1), ["BookLent,ReminderSent"]);
+  assert.deepStrictEqual(plan(b.json("Overdue loans"), b.ctx(null)).calls[0].slice(-2), ["BookLent,ReminderSent", "--no-screen"]);
 
   // An event the model has neither way is the board's gap, not a wait.
   const lent = appModel([{ name: "Lend book", produces: [{ name: "BookLent" }] }]);
@@ -664,4 +666,53 @@ test("the first accepting scenario's examples become gen.story values (P14)", ()
   };
   assert.deepStrictEqual(storyCall(empty, "STATE_VIEW"), ["datumo.gen.story", "Nothing due", "--rows", "[]"]);
   assert.strictEqual(storyCall({ title: "Bare", sliceType: "STATE_VIEW" }, "STATE_VIEW"), null);
+});
+
+test("gen-slice: the board's screen, in a model that names screens; none in one that doesn't (0.7.102)", () => {
+  const b = genBoard();
+  const screens = appModel([{ name: "Open", type: "state_change", access: "librarian", screen: "Desk" }]);
+  const named = plan(b.json("Lend book"), b.ctx(screens)).calls[0];
+  assert.deepStrictEqual(named.slice(-2), ["--screen", "Desk"]);
+
+  // A model whose steps a person sees don't name screens (pack slices don't count).
+  const none = appModel([
+    { name: "Open", type: "state_change", access: "librarian" },
+    { name: "Register", type: "state_change", access: "public", pack: { name: "Auth" } },
+  ]);
+  const plain = plan(b.json("Lend book"), b.ctx(none)).calls[0];
+  assert.ok(!plain.includes("--screen") && !plain.includes("--no-screen"), plain.join(" "));
+  assert.ok(kitBoard.screenModel(appModel([{ name: "Seats", type: "state_view" }])), "no access: no page");
+
+  const two = { ...b.json("Lend book"), screens: [{ title: "Desk", lane: "Librarian" }, { title: "Shelf", lane: "Librarian" }] };
+  assert.match(plan(two, b.ctx(null)).problems[0], /shows 2 screens \(Desk, Shelf\); a step shows one/);
+});
+
+test("screen names: a module, an element's name, a placeholder or a renamed copy get a proposal", () => {
+  const jsons = [
+    { title: "Lend book", sliceType: "STATE_CHANGE", commands: [{ title: "LendBook" }], screens: [{ id: "s1", title: "LendBook" }] },
+    { title: "Loans", sliceType: "STATE_VIEW", screens: [{ id: "s2", title: "UI" }] },
+    { title: "Return book", sliceType: "STATE_CHANGE", screens: [{ id: "s3", title: "Desk" }] },
+    { title: "Renew loan", sliceType: "STATE_CHANGE", screens: [{ id: "s3", title: "Front desk", elementCopy: true }] },
+    { title: "Add book", sliceType: "STATE_CHANGE", screens: [{ id: "s4", title: "Catalogue desk" }] },
+    { title: "Send reminder", sliceType: "AUTOMATION", screens: [{ id: "s5", title: "Robot" }] },
+  ];
+  assert.deepStrictEqual(kitBoard.screenProposals(jsons).map((p) => [p.slice, p.screen, p.proposed]), [
+    ["Lend book", "LendBook", "Lend book"],
+    ["Loans", "UI", "Loans"],
+    ["Renew loan", "Front desk", "Desk"],
+  ]);
+});
+
+test("datumo-reference: a step's screen once the app's model.ex names screens", () => {
+  const root = board();
+  const file = path.join(root, ".build-kit", ".slices", "lending", "lend", "slice.json");
+  const json = JSON.parse(fs.readFileSync(file, "utf8"));
+  json.screens = [{ id: "s1", title: "Desk", lane: "Member" }];
+  fs.writeFileSync(file, JSON.stringify(json));
+  const lend = () => reference(root).chapters[0].slices.find((s) => s.name === "Lend book");
+
+  assert.strictEqual(lend().screen, undefined, "no model.ex naming screens: nothing to compare");
+  fs.mkdirSync(path.join(root, "lib", "app"), { recursive: true });
+  fs.writeFileSync(path.join(root, "lib", "app", "model.ex"), 'state_change "X" do\n  screen "X"\nend\n');
+  assert.strictEqual(lend().screen, "Desk");
 });

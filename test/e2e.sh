@@ -27,7 +27,7 @@ git config user.name kit && git config user.email kit@example.com
 
 mkdir -p .build-kit/lib
 cp -r "$KIT/test/fixtures/lending/." .build-kit/
-cp "$KIT"/templates/build-kit/lib/{board.cjs,gen-slice.cjs,gen-actors.cjs,sync-events.cjs,datumo-reference.cjs,scenarios_from_board.exs} .build-kit/lib/
+cp "$KIT"/templates/build-kit/lib/{board.cjs,gen-slice.cjs,screen-names.cjs,gen-actors.cjs,sync-events.cjs,datumo-reference.cjs,scenarios_from_board.exs} .build-kit/lib/
 cat "$KIT/templates/root/.gitignore" >>.gitignore
 echo "<!-- Generated from the slice-state event log. -->" >.build-kit/AGENTS.md
 git add -A && git commit -qm "app and build kit"
@@ -137,6 +137,14 @@ done
 tail -n 12 lib/shop/model.ex | tr -s ' \n' ' ' |
   grep -q 'repeats "Overdue loans", as: "Reminded loans" do reads \[Slices.SendReminder.ReminderSent\] read_model Slices.OverdueLoans.ReadModel, rows: \[\] end' ||
   { tail -n 15 lib/shop/model.ex; echo "the repeat doesn't read ReminderSent after Send reminder"; exit 1; }
+
+# Each step a person sees names the board's screen (Datumo 0.7.102): a new
+# app names its screens; the view the board draws without one has none.
+grep -q 'screen "Catalogue desk"' lib/shop/model.ex || { echo "Add book has no screen \"Catalogue desk\""; exit 1; }
+grep -q 'screen "Desk"' lib/shop/model.ex || { echo "Lend book has no screen \"Desk\""; exit 1; }
+[ "$(grep -c '^ *screen "' lib/shop/model.ex)" -eq 2 ] || { grep -n 'screen "' lib/shop/model.ex; echo "a screen the board doesn't draw"; exit 1; }
+node .build-kit/lib/screen-names.cjs | tee "$WORK/screens.txt"
+grep -q "Every screen on the board is named as the page a person sees." "$WORK/screens.txt"
 
 # The model against the board.
 node .build-kit/lib/datumo-reference.cjs --include "Add book" --include "Lend book" --include "Overdue loans" --include "Send reminder"

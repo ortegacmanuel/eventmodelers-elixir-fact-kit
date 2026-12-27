@@ -50,6 +50,12 @@
 //   * an automation's processor is `--processor`, its INBOUND read model the
 //     `--todo` (`none` when none is drawn).
 //   * access: the screen's actor lane through `.build-kit/access.json`.
+//   * its screen (Datumo 0.7.102): the board's screen element's name,
+//     `--screen`, when the app's model names its screens (every step a person
+//     sees has one; a new app does); `--no-screen` when none is drawn. A name
+//     that isn't the page a person sees (a module, a command, "UI") is
+//     reported with a proposal, never written to the board
+//     (`screen-names.cjs` lists them all).
 //   * a slice whose command or read model is a copy of another slice's is a
 //     repeat: `mix datumo.gen.repeat "<original>" --as "<title>"`, no code;
 //     a view's copy with arrows of its own then reads them (`mix
@@ -166,7 +172,7 @@ function plan(json, { jsons = [json], originals, access, model = null, words = {
     return { calls };
   }
 
-  const result = call(json, { originals, access, app });
+  const result = call(json, { originals, access, app, screens: board.screenModel(model) });
   if (result.problems || result.waits) return result;
   const at = place(json, order, app);
   if (at.length > 0) result.args.splice(4, 0, ...at);
@@ -305,7 +311,7 @@ function elementSpec(e, role, originals, say) {
 }
 
 // The generator call for `json`, or `{problems}`.
-function call(json, { originals, access, app = null }) {
+function call(json, { originals, access, app = null, screens = true }) {
   const problems = [];
   const waits = [];
   const say = (message) => problems.push(message);
@@ -343,10 +349,20 @@ function call(json, { originals, access, app = null }) {
     return name ? ["--access", name] : [];
   };
 
+  // The board's screen (Datumo 0.7.102): its name, in a model that names its
+  // screens; none drawn, none written. A model whose steps don't name
+  // screens gets none: one line would switch its pages to screen pages.
+  const screenArgs = () => {
+    const names = board.boardScreens(json);
+    if (names.length > 1) say(`the slice shows ${names.length} screens (${names.join(", ")}); a step shows one`);
+    if (names.length === 0) return ["--no-screen"];
+    return screens ? ["--screen", names[0]] : [];
+  };
+
   let args;
   switch (json.sliceType) {
     case "STATE_CHANGE":
-      args = ["datumo.gen.state_change", json.title, "--chapter", chapter, ...decision(), ...accessArgs()];
+      args = ["datumo.gen.state_change", json.title, "--chapter", chapter, ...decision(), ...accessArgs(), ...screenArgs()];
       break;
 
     case "STATE_VIEW": {
@@ -371,7 +387,7 @@ function call(json, { originals, access, app = null }) {
       const shape = readModel.elementCopy === true ? originals.get(readModel.id) || readModel : readModel;
       const fields = list(shape.fields).map((f) => fieldSpec(f, `read model ${readModel.title}`, say));
       if (fields.length > 0 && fields.every(Boolean)) args.push("--returns", "list", "--fields", fields.join(" "));
-      args.push(...accessArgs());
+      args.push(...accessArgs(), ...screenArgs());
       break;
     }
 
@@ -468,6 +484,11 @@ function main(argv) {
     console.error(`${title}: build it later, another slice comes first:`);
     for (const w of result.waits) console.error(`  * ${w}`);
     process.exit(3);
+  }
+
+  // Names to propose for its screen: reported, never written to the board.
+  for (const p of board.screenProposals([json])) {
+    console.error(`${title}: screen ${JSON.stringify(p.screen)} is ${p.why}; propose ${JSON.stringify(p.proposed)} (the board's owner renames it)`);
   }
 
   if (flags.has("--json")) {

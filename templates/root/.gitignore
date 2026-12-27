@@ -18,6 +18,7 @@
 !.build-kit/lib/board.cjs
 !.build-kit/lib/gen-slice.cjs
 !.build-kit/lib/board-order.cjs
+!.build-kit/lib/screen-names.cjs
 !.build-kit/lib/gen-actors.cjs
 !.build-kit/lib/sync-events.cjs
 !.build-kit/lib/datumo-reference.cjs

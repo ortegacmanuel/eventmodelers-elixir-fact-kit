@@ -158,6 +158,74 @@ function laneAccess(json, access) {
   return { lane };
 }
 
+// The slice's screens on the board: its screen elements' titles, once each.
+function boardScreens(json) {
+  return [...new Set(list(json.screens).map((s) => String(s.title || "").trim()).filter(Boolean))];
+}
+
+// Whether the app's model names its screens (Datumo 0.7.102,
+// `Datumo.Gen.screen_model?/1`): every state change or view of its own with
+// access has a `screen`. No model: the board as it is.
+function screenModel(model) {
+  if (!model) return true;
+  return list(model.chapters).every(
+    (c) =>
+      c.pack ||
+      list(c.slices).every(
+        (s) => !["state_change", "state_view"].includes(s.type) || s.pack || !s.access || s.screen
+      )
+  );
+}
+
+// Whether the app's model.ex names a screen (a `screen "…"` line), for the
+// scripts that don't run mix: a model with none keeps its pages per slice.
+function namesScreens(dir = ".") {
+  const lib = path.join(dir, "lib");
+  if (!fs.existsSync(lib)) return false;
+  return fs.readdirSync(lib).some((app) => {
+    const file = path.join(lib, app, "model.ex");
+    return fs.existsSync(file) && /^\s*screen "/m.test(fs.readFileSync(file, "utf8"));
+  });
+}
+
+const TECHNICAL = /(ReadModel|Projector|Projection|Controller|Handler|Component|LiveView|Live)$/;
+const GENERIC = /^(ui|screen|page|view|form|wireframe|mockup)$/i;
+const CAMEL = /^[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+$/;
+
+// Names to propose for the board's screens (report only: the board is fixed
+// by its owner, one write at a time). A screen is the page a person sees,
+// named as they'd say it: not a module, a command or an event, nor a word
+// like "UI". Copies of one screen named otherwise are one page: the
+// original's name. `[{slice, screen, proposed, why}]`.
+function screenProposals(jsons) {
+  const out = [];
+  const originals = new Map();
+  for (const json of jsons) {
+    for (const s of list(json.screens)) {
+      if (s.id && s.elementCopy !== true && s.title) originals.set(s.id, String(s.title).trim());
+    }
+  }
+  for (const json of jsons) {
+    if (!["STATE_CHANGE", "STATE_VIEW"].includes(json.sliceType)) continue;
+    for (const s of list(json.screens)) {
+      const name = String(s.title || "").trim();
+      const elements = [...list(json.commands), ...list(json.events), ...list(json.readmodels)].map((e) => e.title);
+      const original = s.elementCopy === true ? originals.get(s.id) : null;
+      let why = null;
+      let proposed = json.title;
+      if (original && original !== name) {
+        why = `a copy of the screen ${JSON.stringify(original)}: one page, one name`;
+        proposed = original;
+      } else if (!name || GENERIC.test(name)) why = "a placeholder, not the page a person sees";
+      else if (elements.includes(name) && name !== json.title) why = "a command's, an event's or a read model's name";
+      else if (name.includes("_") || TECHNICAL.test(name) || (CAMEL.test(name) && !name.includes(" ")))
+        why = "a technical name";
+      if (why && proposed !== name) out.push({ slice: json.title, screen: name, proposed, why });
+    }
+  }
+  return out;
+}
+
 // The board's order (`board-order.cjs`): chapter → slice titles, or null
 // when `.build-kit/order.json` isn't there.
 function boardOrder(slicesDir) {
@@ -212,6 +280,10 @@ module.exports = {
   producedEvents,
   accessTable,
   laneAccess,
+  boardScreens,
+  screenModel,
+  namesScreens,
+  screenProposals,
   repeatOf,
   retiredChapter,
   boardOrder,

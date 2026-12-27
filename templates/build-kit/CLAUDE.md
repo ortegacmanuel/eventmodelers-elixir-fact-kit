@@ -63,6 +63,15 @@ code you get:
   (`mix datumo.gen.story "<copy>" --reads …`), and `mix datumo.validate`
   prints each forward arrow as `the reference: …`. Fix those on the board
   (with approval), not in `model.ex`.
+- **Screens.** Each step a person sees names its screen, the board's screen
+  element's name (Datumo's `screen "…"`): `gen-slice.cjs` passes it once
+  the app's model names its screens (a new app does); a model whose steps
+  don't name screens gets none, and switching it is the person's decision,
+  all at once. A name that isn't the page a person sees (a module, a
+  command's name, "UI", a copy renamed) is reported with a proposal;
+  `node .build-kit/lib/screen-names.cjs` lists them all. Report only: rename
+  on the board only after the person confirms each write, never in
+  `model.ex` to differ from the board.
 - **Fields.** `bookId` → `book_id`. `UUID` and `String` → `:string`,
   `DateTime` → `:utc_datetime`, `Int` → `:integer`, `Double` → `:float`, a
   field with subfields → `:map`; cardinality `List` → `{:array, type}`.

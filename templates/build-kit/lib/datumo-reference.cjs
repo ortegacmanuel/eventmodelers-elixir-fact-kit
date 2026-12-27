@@ -55,6 +55,9 @@
 //     no slice does. A slice with no screen (an internal to-do list) has no
 //     lane and no access. Lanes missing from the table are listed when the
 //     file exists, so none is left out by accident.
+//   * Screen (Datumo 0.7.102): a state change's or view's screen element's
+//     name, once the app's model.ex names a screen (`screen "…"`); before
+//     that, none (a model without screens keeps its pages per slice).
 //
 // Usage:
 //   node .build-kit/lib/datumo-reference.cjs [--include "<Slice title>"] [slices-dir] [output]
@@ -141,6 +144,16 @@ function access(json) {
   return access;
 }
 
+// A step's screen (Datumo 0.7.102 compares it): the board's screen name,
+// once the app's model names screens (`screen "…"` in model.ex). A model
+// whose steps don't name screens keeps its pages per slice: nothing to
+// compare yet.
+const comparesScreens = board.namesScreens();
+function screen(json) {
+  const names = board.boardScreens(json);
+  return comparesScreens && names.length === 1 ? { screen: names[0] } : {};
+}
+
 function slice(json, originals) {
   const base = { name: json.title };
 
@@ -152,6 +165,7 @@ function slice(json, originals) {
         command: named(list(json.commands)[0]),
         produces: produced(json, originals),
         access: access(json),
+        ...screen(json),
       };
 
     case "STATE_VIEW": {
@@ -169,6 +183,7 @@ function slice(json, originals) {
         reads: [...reads].sort(byTitle),
         step_reads: [...reads].sort(byTitle),
         access: access(json),
+        ...screen(json),
       };
     }
 
