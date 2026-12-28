@@ -53,7 +53,7 @@ commit may touch only its own folder. And mark slices `Planned` on the board.
 | `.build-kit/lib/screen-names.cjs` | the board's screens whose names aren't the page a person sees (a module, an element's name, a placeholder, a renamed copy), each with a proposed name: report only, the board's owner renames them |
 | `.build-kit/lib/gen-actors.cjs` | the board's actor lanes as the model's `actors` (`mix datumo.gen.actor`): one per access name, its lanes, words and people (its `Name (Role)` lanes); only those the app's slices name; an actor's home stays the app's |
 | `.build-kit/lib/sync-events.cjs` | the board's events into the model's contract before each turn: every event of a slice in Planned or later, in its chapter, its module in its producer's folder; gaps in the committed design said |
-| `.build-kit/lib/scenarios_from_board.exs` | a slice's board scenarios as its `scenarios.ex`, example values cast to each field's type |
+| `.build-kit/lib/scenarios_from_board.exs` | a slice's board scenarios as its `scenarios.ex`, example values cast to each field's type; a board error `reason — words`, blank line, why → `expect {:error, :reason}, says:, because:` |
 | `.build-kit/lib/datumo-reference.cjs` | the board's built slices as a Datumo reference model (`.build-kit/model.json`), which `mix datumo.validate` compares with the model in code |
 | `.build-kit/lib/board.cjs` | the board's notions both scripts share |
 | `.build-kit/lib/*.md` | the loop's prompts: `backend-prompt.md` builds a Planned slice, `prompt.md` handles a queued slice change |

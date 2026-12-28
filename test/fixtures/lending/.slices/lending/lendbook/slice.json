@@ -126,6 +126,71 @@
           ]
         }
       ]
+    },
+    {
+      "id": "sp2",
+      "title": "A lent book isn't lent again",
+      "given": [
+        {
+          "type": "EVENT",
+          "title": "BookAdded",
+          "fields": [
+            {
+              "name": "bookId",
+              "example": "b1"
+            },
+            {
+              "name": "title",
+              "example": "Dune"
+            }
+          ]
+        },
+        {
+          "type": "EVENT",
+          "title": "BookLent",
+          "fields": [
+            {
+              "name": "loanId",
+              "example": "l1"
+            },
+            {
+              "name": "bookId",
+              "example": "b1"
+            },
+            {
+              "name": "dueOn",
+              "example": "2026-12-20"
+            }
+          ]
+        }
+      ],
+      "when": [
+        {
+          "type": "COMMAND",
+          "title": "LendBook",
+          "fields": [
+            {
+              "name": "loanId",
+              "example": "l2"
+            },
+            {
+              "name": "bookId",
+              "example": "b1"
+            },
+            {
+              "name": "dueOn",
+              "example": "2026-12-27"
+            }
+          ]
+        }
+      ],
+      "then": [
+        {
+          "type": "SPEC_ERROR",
+          "title": "A lent book isn't lent again",
+          "description": "book_already_lent — «Someone has this book already.»\n\nA BookLent for it,\nnot returned yet."
+        }
+      ]
     }
   ]
 }

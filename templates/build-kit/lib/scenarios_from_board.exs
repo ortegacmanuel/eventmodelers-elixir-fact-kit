@@ -446,16 +446,77 @@ defmodule ScenariosFromBoard do
           {"{:ok, [#{Enum.join(events, ", ")}]}", ctx}
 
         error ->
-          # `book_not_found`, or `book_not_found: why` / `— why`: the atom first.
-          description = String.trim(error["description"] || "")
-
-          case Regex.run(~r/^([\p{Ll}_][\p{Ll}0-9_]*[?!]?)(?=$|\s*[:—–-])/u, description) do
-            [_, reason] -> {"{:error, :#{reason}}", ctx}
-            nil -> {"{:error, _}", warn(ctx, "#{spec["title"]}: the SPEC_ERROR's description doesn't start with an atom: #{inspect(description)}")}
-          end
+          refusal(error["description"], spec["title"], ctx)
       end
 
     {"decide #{decide}\nexpect #{expect}", ctx}
+  end
+
+  # A board error (Datumo 0.7.108): `reason — the words a person reads`, a
+  # blank line, then why the step refuses. The atom first; the words become
+  # `says:`, the paragraphs after the blank line `because:`.
+  defp refusal(description, title, ctx) do
+    [first | rest] = String.split(String.trim(description || ""), ~r/\n\s*\n/, parts: 2)
+    because = rest |> Enum.join() |> one_line()
+
+    case Regex.run(~r/^([\p{Ll}_][\p{Ll}0-9_]*[?!]?)(?:$|\s*[:—–-]\s*(.*))/su, String.trim(first)) do
+      nil ->
+        {"{:error, _}", warn(ctx, "#{title}: the SPEC_ERROR's description doesn't start with an atom: #{inspect(description)}")}
+
+      [_ | found] ->
+        [reason | words] = found
+        says = words |> Enum.join() |> one_line() |> unquote_words()
+        {said, ctx} = said(ctx, reason, says, because, title)
+
+        options =
+          [if(said, do: ", says: #{inspect(said)}"), if(because != "", do: ", because: #{inspect(because)}")]
+          |> Enum.join()
+
+        {"{:error, :#{reason}}" <> options, ctx}
+    end
+  end
+
+  # The words a slice gives a reason: one sentence, warned when missing,
+  # different, or more like an explanation than words for a screen.
+  defp said(ctx, reason, says, because, title) do
+    seen = Map.get(ctx, :said, %{})
+
+    ctx =
+      cond do
+        says == "" ->
+          warn(ctx, "#{title}: :#{reason} has no words on the board: write `says:` in the scenario (board: `#{reason} — words`)")
+
+        Map.has_key?(seen, {reason, :says}) and seen[{reason, :says}] != says ->
+          warn(ctx, "#{title}: :#{reason} has other words in another scenario: #{inspect(seen[{reason, :says}])}; a reason has one sentence in a slice")
+
+        String.contains?(says, "`") or length(String.split(says)) > 25 ->
+          warn(ctx, "#{title}: :#{reason}'s words read like an explanation: a person reads them; an explanation goes after a blank line (because:)")
+
+        true ->
+          ctx
+      end
+
+    ctx =
+      if because != "" and Map.has_key?(seen, {reason, :because}) and seen[{reason, :because}] != because,
+        do: warn(ctx, "#{title}: :#{reason} has another because in another scenario; a reason has one in a slice"),
+        else: ctx
+
+    seen =
+      seen
+      |> then(&if(says != "", do: Map.put_new(&1, {reason, :says}, says), else: &1))
+      |> then(&if(because != "", do: Map.put_new(&1, {reason, :because}, because), else: &1))
+
+    {if(says == "", do: nil, else: says), Map.put(ctx, :said, seen)}
+  end
+
+  defp one_line(text), do: text |> String.split() |> Enum.join(" ")
+
+  # One pair of quotes around the words is the board's, not theirs.
+  defp unquote_words(text) do
+    case Regex.run(~r/^(?:«(.*)»|"(.*)"|“(.*)”)$/su, text) do
+      nil -> text
+      [_ | groups] -> groups |> Enum.reject(&(&1 == "")) |> List.first() || text
+    end
   end
 
   defp view(spec, ctx) do

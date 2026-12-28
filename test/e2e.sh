@@ -117,6 +117,10 @@ for e in BookAdded BookLent ReminderSent; do
   grep -q "^      event $e," lib/shop/model.ex || { echo "no short line for $e"; exit 1; }
 done
 if ls lib/shop/slices/*/{book_added,book_lent,reminder_sent}.ex >/dev/null 2>&1; then echo "an event module file was written"; exit 1; fi
+# A board error: `reason — words`, a blank line, why (Datumo 0.7.108).
+tr -s ' \n' ' ' <lib/shop/slices/lend_book/scenarios.ex |
+  grep -qF 'expect {:error, :book_already_lent}, says: "Someone has this book already.", because: "A BookLent for it, not returned yet."' ||
+  { cat lib/shop/slices/lend_book/scenarios.ex; echo "the refusal's words or because aren't the board's"; exit 1; }
 mix format --check-formatted
 mix datumo.leaves "Lend book" >leaves.txt && grep -q "LendBook.Input.generated/2" leaves.txt
 mix datumo.leaves "Send reminder" >leaves.txt && grep -q "Processor.work/1" leaves.txt

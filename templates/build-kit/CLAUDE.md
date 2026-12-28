@@ -56,6 +56,12 @@ code you get:
   board's types. It writes only where `model.ex` has none and prints
   `differs: …` for the rest: never edit a person's value to match the
   board; report the difference.
+- **Refusals.** A scenario's error element says `reason — the words a
+  person reads`, then a blank line, then why the step refuses. The kit
+  writes `expect {:error, :reason}, says: "…", because: "…"` (Datumo
+  0.7.108). A reason without words, with two wordings in a slice, or with
+  words that read like an explanation is reported: the board is fixed (with
+  approval), the words aren't invented in the code.
 - **Reads go left.** A view step reads only events produced to its left
   (Datumo's `:left_only`, an error). On the board, an event a view shows
   after a later step is an arrow into a copy of the view placed after that
