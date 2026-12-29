@@ -1,3 +1,9 @@
+> **Retired on 2026-12-29.** This kit is no longer maintained and the repository
+> is archived. Datumo apps now model in `model.ex` with Datumo's generators and
+> look at the model in the Datumo IDE; no board is synced. See the
+> [Datumo guides](https://hexdocs.pm/datumo). The code stays here, read-only,
+> for reference.
+
 # Build kit: Elixir · Datumo · FACT
 
 Builds an app from an [eventmodelers.ai](https://eventmodelers.ai) board, one
